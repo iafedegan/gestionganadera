@@ -261,8 +261,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Crea la cuenta en el servidor y entra con ella, igual que un inicio de sesión. */
   const register: AppState["register"] = useCallback(
     async (input) => {
+      const email = input.email.trim().toLowerCase();
       try {
-        const s = await api.register({ ...input, email: input.email.trim().toLowerCase() });
+        let s: SessionDto;
+        try {
+          s = await api.register({ ...input, email });
+        } catch (err) {
+          // El correo ya existe (p. ej. un intento anterior creó la cuenta pero no alcanzó a entrar):
+          // si la contraseña coincide, se ingresa directamente en vez de quedar atascado.
+          if (!(err instanceof ApiError) || err.status !== 409) throw err;
+          try {
+            s = await api.login(email, input.password, isStandalone());
+          } catch {
+            throw err;
+          }
+        }
         await enter(s, input.password);
         setOnline(true);
         return { ok: true as const };
