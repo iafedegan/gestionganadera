@@ -4,6 +4,7 @@ import { type Permission, can } from "@ganaderia/domain";
 import { type Algorithm, hash, verify } from "@node-rs/argon2";
 import { appendAudit } from "./audit.js";
 import type { Db, Q } from "./db.js";
+import { isPlatformAdmin } from "./platformAdmin.js";
 import { consumeInvitation } from "./team.js";
 
 const SESSION_HOURS = 12;
@@ -85,6 +86,7 @@ export function toSessionDto(user: AuthUser, memberships: Membership[]): Session
     memberships: memberships.map(({ validUntil: _v, ...m }) => m),
     offlineLeaseUntil: new Date(Date.now() + OFFLINE_LEASE_HOURS * 3_600_000).toISOString(),
     ...(user.onboardingPending ? { onboardingPending: true } : {}),
+    ...(isPlatformAdmin(user.email) ? { platformAdmin: true } : {}),
   };
 }
 

@@ -46,6 +46,7 @@ import {
 import type { Db } from "./db.js";
 import { DemoRateLimit, ensureDemo } from "./demo.js";
 import { DEMO_SPECS, demoSpec } from "./demoData.js";
+import { isPlatformAdmin, platformOverview } from "./platformAdmin.js";
 import { createFarm, listFarms, pull, push, updateFarm } from "./sync.js";
 import {
   acceptInvitation,
@@ -564,6 +565,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         message: "El asistente no respondió. Intente de nuevo en un momento.",
       });
     }
+  });
+
+  // Zona de administración de la plataforma (solo lectura, solo PLATFORM_ADMINS).
+  app.get("/v1/admin/overview", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (!isPlatformAdmin(a.user.email)) {
+      return reply.code(403).send({ error: "PROHIBIDO", message: "Solo para administradores." });
+    }
+    return platformOverview(db);
   });
 
   app.get("/v1/auth/me", { preHandler: requireSession }, async (req) => {

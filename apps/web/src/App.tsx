@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { ActivosScreen } from "./Activos";
+import { AdminPanel } from "./AdminPanel";
 import { AsistenciaScreen } from "./Asistencia";
 import { ContabilidadScreen } from "./Contabilidad";
 import { EconomiaScreen } from "./Economia";
@@ -41,6 +42,14 @@ export function App() {
   const { session, role, acceptInvitation, notify, syncNow, booting } = useApp();
   const [module, setModule] = useState<ModuleKey>("inicio");
   const [syncOpen, setSyncOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(() =>
+    new URLSearchParams(location.search).has("admin"),
+  );
+  useEffect(() => {
+    const open = () => setAdminOpen(true);
+    window.addEventListener("gg:admin", open);
+    return () => window.removeEventListener("gg:admin", open);
+  }, []);
   const setup = useSetup();
 
   // Invitación pendiente de alguien que ya tenía cuenta: se acepta apenas inicia sesión.
@@ -69,6 +78,15 @@ export function App() {
 
   if (booting) return <Splash />;
   if (!session) return <Login />;
+  if (session.platformAdmin && adminOpen)
+    return (
+      <AdminPanel
+        onClose={() => {
+          setAdminOpen(false);
+          if (location.search.includes("admin")) history.replaceState(null, "", location.pathname);
+        }}
+      />
+    );
   if (session.onboardingPending) return <OnboardingWizard />;
 
   // Mientras falte la configuración mínima (finca, área, ubicación y animales) solo se abren

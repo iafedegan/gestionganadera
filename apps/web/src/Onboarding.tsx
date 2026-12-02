@@ -78,11 +78,7 @@ export function RegisterForm({
     { ok: /[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(password) && /\d/.test(password), label: "Letras y números" },
   ];
   const pwOk = pwRules.every((r) => r.ok);
-  const ready = [
-    displayName.trim().length >= 2,
-    emailOk,
-    pwOk && accept,
-  ][step];
+  const ready = [displayName.trim().length >= 2, emailOk, pwOk && accept][step];
   // Mientras escribe, el medidor siempre muestra al menos una barra (en rojo).
   const level = password ? Math.max(1, strength(password)) : 0;
 
@@ -123,7 +119,8 @@ export function RegisterForm({
           email: email.trim(),
           password,
           // La ganadería es opcional aquí: la finca se registra después, en el asistente.
-          organizationName: organizationName.trim() || `Ganadería de ${displayName.trim()}`.slice(0, 120),
+          organizationName:
+            organizationName.trim() || `Ganadería de ${displayName.trim()}`.slice(0, 120),
           acceptTerms: true,
         });
     if (!res.ok) {

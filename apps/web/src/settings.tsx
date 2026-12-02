@@ -98,7 +98,7 @@ const TECH: { icon: ReactNode; name: string; use: string; reach: string; note: s
 ];
 
 export function SettingsScreen() {
-  const { notify } = useApp();
+  const { notify, session } = useApp();
   const [caps] = useState(detectCapabilities);
   const [reads, setReads] = useState<TagRead[]>(loadReads);
   const [scanning, setScanning] = useState(false);
@@ -153,6 +153,16 @@ export function SettingsScreen() {
         title="Configuración"
         lead="Sus fincas y los dispositivos de identificación: lea la chapeta o el chip del animal para abrir su hoja de vida o registrarlo sin escribir."
       />
+      {session?.platformAdmin && (
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ marginBottom: 16 }}
+          onClick={() => window.dispatchEvent(new Event("gg:admin"))}
+        >
+          Abrir zona de administración
+        </button>
+      )}
 
       <FarmsCard />
 

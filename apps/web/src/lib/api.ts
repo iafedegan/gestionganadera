@@ -75,6 +75,50 @@ async function request<T>(
   return json as T;
 }
 
+/** Respuesta de /v1/admin/overview (zona de administración de la plataforma). */
+export interface AdminOverview {
+  totals: {
+    users: number;
+    organizations: number;
+    farms: number;
+    animals: number;
+    events: number;
+    activeSessions: number;
+    newUsers7d: number;
+    newUsers30d: number;
+    pendingOnboarding: number;
+  };
+  users: {
+    id: string;
+    email: string;
+    name: string;
+    createdAt: string | null;
+    lastLogin: string | null;
+    disabled: boolean;
+    onboardingPending: boolean;
+    organizations: string[];
+  }[];
+  organizations: {
+    id: string;
+    name: string;
+    createdAt: string | null;
+    members: number;
+    farms: number;
+    animals: number;
+    events: number;
+    lastActivity: string | null;
+  }[];
+  farms: {
+    id: string;
+    organization: string;
+    name: string;
+    location: string | null;
+    animals: number;
+    createdAt: string | null;
+  }[];
+  activity: { at: string | null; organization: string; action: string }[];
+}
+
 export const api = {
   login: (email: string, password: string, remember = false) =>
     request<SessionDto>("POST", "/v1/auth/login", { email, password, remember }),
@@ -108,6 +152,7 @@ export const api = {
     ),
   logout: () => request<{ ok: true }>("POST", "/v1/auth/logout"),
   me: () => request<SessionDto>("GET", "/v1/auth/me"),
+  adminOverview: () => request<AdminOverview>("GET", "/v1/admin/overview"),
   demoUsers: () => request<DemoUserDto[]>("GET", "/v1/demo/users"),
   demoLogin: (key: string) => request<SessionDto>("POST", "/v1/demo/login", { key }),
   approxLocation: () => request<{ lat: number; lng: number }>("GET", "/v1/geo/approx"),

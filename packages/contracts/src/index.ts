@@ -644,6 +644,8 @@ export interface SessionDto {
   offlineLeaseUntil: string;
   /** Cuenta recién creada que aún no completa el asistente inicial. */
   onboardingPending?: boolean;
+  /** Administrador de la plataforma: puede abrir la zona de administración. */
+  platformAdmin?: boolean;
 }
 
 export const ProductionFocus = z.enum(["leche", "carne", "doble_proposito"]);

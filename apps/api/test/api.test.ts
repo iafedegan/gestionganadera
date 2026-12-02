@@ -1294,3 +1294,45 @@ describe("equipo: invitaciones, veterinario con vigencia y permisos", () => {
     expect(orgs).toEqual(expect.arrayContaining([orgA, orgB]));
   });
 });
+
+describe("zona de administración de la plataforma", () => {
+  it("solo la abren los correos de PLATFORM_ADMINS y muestra todas las cuentas", async () => {
+    const email = `admin-${uuidv7()}@test.local`;
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/auth/register",
+      headers: H,
+      remoteAddress: "10.9.9.9",
+      payload: {
+        displayName: "Admin Plataforma",
+        email,
+        password: "ganado2026",
+        organizationName: "Ganadería Admin",
+        acceptTerms: true,
+      },
+    });
+    const cookie = `sid=${res.cookies.find((x) => x.name === "sid")?.value}`;
+    const get = () => app.inject({ method: "GET", url: "/v1/admin/overview", headers: { cookie } });
+
+    const prev = process.env.PLATFORM_ADMINS;
+    try {
+      delete process.env.PLATFORM_ADMINS;
+      expect((await get()).statusCode).toBe(403);
+
+      process.env.PLATFORM_ADMINS = ` otro@x.co , ${email.toUpperCase()} `;
+      const ok = await get();
+      expect(ok.statusCode).toBe(200);
+      const body = ok.json();
+      expect(body.totals.users).toBeGreaterThan(1);
+      expect(body.users.some((u: { email: string }) => u.email === email)).toBe(true);
+      expect(body.organizations.some((o: { name: string }) => o.name === "Ganadería Admin")).toBe(
+        true,
+      );
+      const me = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie } });
+      expect(me.json().platformAdmin).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.PLATFORM_ADMINS;
+      else process.env.PLATFORM_ADMINS = prev;
+    }
+  });
+});
