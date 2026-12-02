@@ -27,7 +27,7 @@ import {
   saveKeystore,
   saveSession,
 } from "./lib/session";
-import { isStandalone } from "./lib/standalone";
+import { canResume, isStandalone, markTabSession } from "./lib/standalone";
 import { type SyncOutcome, runSync } from "./lib/sync";
 
 export interface Counts {
@@ -89,7 +89,7 @@ const ZERO: Counts = { pendiente: 0, rechazado: 0, conflicto: 0 };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionDto | null>(null);
-  const [booting, setBooting] = useState(isStandalone);
+  const [booting, setBooting] = useState(canResume);
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -172,7 +172,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           userId: s.userId,
           password,
           keystore: store,
-          remember: isStandalone(),
+          remember: true,
         });
         store = res.keystore;
       } catch (err) {
@@ -183,7 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           userId: s.userId,
           password,
           keystore: null,
-          remember: isStandalone(),
+          remember: true,
         });
         store = res.keystore;
         await localdb.wipe();
@@ -191,6 +191,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       saveKeystore(s.userId, store);
       saveSession(s);
+      markTabSession(true);
       setSession(s);
       setSessionExpired(false);
       return notice;
@@ -365,6 +366,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    markTabSession(false);
     if (session) await localdb.forget(session.userId);
     await localdb.lock();
     api.logout().catch(() => undefined);
@@ -378,7 +380,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Con conexión se confirma con el servidor; sin ella vale el permiso de 72 h.
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al arrancar
   useEffect(() => {
-    if (!booting) return;
+    if (!booting) {
+      // Pestaña nueva del navegador: no se deja abierta la llave de una sesión anterior.
+      const prev = loadSession(lastEmail());
+      if (prev) void localdb.forget(prev.userId);
+      return;
+    }
     const started = Date.now();
     const done = () =>
       window.setTimeout(() => setBooting(false), Math.max(0, 1400 - (Date.now() - started)));
