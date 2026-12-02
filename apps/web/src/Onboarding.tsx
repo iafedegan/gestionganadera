@@ -68,7 +68,6 @@ export function RegisterForm({
   // Cada pantalla abre con el cursor en su primer campo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: se enfoca al cambiar de paso
   useEffect(() => {
-    setError(null);
     const t = setTimeout(() => first.current?.focus({ preventScroll: true }), 250);
     return () => clearTimeout(t);
   }, [step]);
@@ -98,6 +97,7 @@ export function RegisterForm({
       return;
     }
     if (step < REG_STEPS - 1) {
+      setError(null);
       setStep((s) => s + 1);
       return;
     }
@@ -134,7 +134,11 @@ export function RegisterForm({
     setBusy(false);
   }
 
-  const back = () => (step === 0 ? onBack() : setStep((s) => s - 1));
+  const back = () => {
+    setError(null);
+    if (step === 0) onBack();
+    else setStep((s) => s - 1);
+  };
 
   return (
     <form
@@ -315,6 +319,14 @@ export function RegisterForm({
         {error && (
           <p role="alert" className="login-alert">
             {error}
+            {/ya existe una cuenta/i.test(error) && (
+              <>
+                {" "}
+                <button type="button" className="as-link" onClick={onBack}>
+                  Ingresar con ese correo
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>
