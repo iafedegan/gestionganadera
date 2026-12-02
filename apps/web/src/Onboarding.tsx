@@ -80,7 +80,7 @@ export function RegisterForm({
   ];
   const pwOk = pwRules.every((r) => r.ok);
   const ready = [
-    displayName.trim().length >= 2 && (Boolean(invite) || organizationName.trim().length >= 2),
+    displayName.trim().length >= 2,
     emailOk,
     pwOk && accept,
   ][step];
@@ -90,9 +90,7 @@ export function RegisterForm({
   async function next(e?: FormEvent) {
     e?.preventDefault();
     if (step === 0 && !ready) {
-      setError(
-        displayName.trim().length < 2 ? "Escriba su nombre." : "Escriba el nombre de la ganadería.",
-      );
+      setError("Escriba su nombre.");
       return;
     }
     if (step === 1 && !emailOk) {
@@ -124,7 +122,8 @@ export function RegisterForm({
           displayName: displayName.trim(),
           email: email.trim(),
           password,
-          organizationName: organizationName.trim(),
+          // La ganadería es opcional aquí: la finca se registra después, en el asistente.
+          organizationName: organizationName.trim() || `Ganadería de ${displayName.trim()}`.slice(0, 120),
           acceptTerms: true,
         });
     if (!res.ok) {
@@ -176,7 +175,7 @@ export function RegisterForm({
             <p className="lc-sub">
               {invite
                 ? `Lo invitaron como ${INVITE_ROLE[invite.preview.role]}${invite.preview.accessUntil ? `, con acceso hasta el ${new Date(invite.preview.accessUntil).toLocaleDateString("es-CO", { day: "numeric", month: "long" })}` : ""}.`
-                : "Y díganos el nombre de su ganadería o empresa."}
+                : "Si quiere, díganos el nombre de su ganadería; la finca la registra después."}
             </p>
             <label className="field">
               <span className="field-label">Su nombre</span>
@@ -202,7 +201,7 @@ export function RegisterForm({
             </label>
             {!invite && (
               <label className="field">
-                <span className="field-label">Ganadería o empresa</span>
+                <span className="field-label">Ganadería o empresa (opcional)</span>
                 <span className="field-box">
                   <Building2 size={20} aria-hidden="true" />
                   <input
