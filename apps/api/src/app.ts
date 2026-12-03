@@ -1551,7 +1551,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!isPlatformAdmin(a.user.email)) {
       return reply.code(403).send({ error: "PROHIBIDO", message: "Solo para administradores." });
     }
-    return platformOverview(db);
+    const q = req.query as { demo?: string };
+    const scope = q.demo === "real" || q.demo === "demo" ? q.demo : "all";
+    return platformOverview(db, scope);
   });
 
   app.get("/v1/auth/me", { preHandler: requireSession }, async (req) => {

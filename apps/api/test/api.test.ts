@@ -1311,6 +1311,20 @@ describe("zona de administración de la plataforma", () => {
       expect(ok.statusCode).toBe(200);
       const body = ok.json();
       expect(body.totals.users).toBeGreaterThan(1);
+      expect(body.series).toHaveLength(30);
+      expect(body.totals.animals).toBeGreaterThan(0);
+      expect(body.totals.events).toBeGreaterThan(0);
+      expect(body.farms.length).toBeGreaterThan(0);
+      expect(body.funnel.length).toBeGreaterThan(3);
+      expect(body.distributions.species).toBeDefined();
+      expect(body.quality.length).toBeGreaterThan(3);
+      const only = await app.inject({
+        method: "GET",
+        url: "/v1/admin/overview?demo=real",
+        headers: { cookie },
+      });
+      expect(only.statusCode).toBe(200);
+      expect(only.json().scope).toBe("real");
       expect(body.users.some((u: { email: string }) => u.email === email)).toBe(true);
       expect(body.organizations.length).toBeGreaterThan(0);
       const me = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie } });

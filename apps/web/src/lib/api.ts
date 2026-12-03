@@ -118,46 +118,122 @@ async function request<T>(
 }
 
 /** Respuesta de /v1/admin/overview (zona de administración de la plataforma). */
+export type AdminScope = "all" | "real" | "demo";
+export interface AdminCount {
+  label: string;
+  value: number;
+}
 export interface AdminOverview {
+  generatedAt: string;
+  scope: AdminScope;
   totals: {
     users: number;
     organizations: number;
     farms: number;
     animals: number;
     events: number;
+    events7d: number;
+    events30d: number;
+    hectares: number;
     activeSessions: number;
+    activeUsers7d: number;
+    activeUsers30d: number;
     newUsers7d: number;
     newUsers30d: number;
     pendingOnboarding: number;
+    avgAnimalsPerOrg: number;
+    aiQuestions30d: number;
+    aiTokens30d: number;
+    alerts30d: number;
+    alertsPending: number;
+    casesOpen: number;
+    cases: number;
+    posts: number;
+    consentSector: number;
+    consentShare: number;
+    consentTotal: number;
+    dataRequestsOpen: number;
+    demoUsers: number;
+    realUsers: number;
   };
+  series: { day: string; registros: number; activos: number; eventos: number; asistente: number }[];
+  funnel: AdminCount[];
+  distributions: {
+    species: AdminCount[];
+    sex: AdminCount[];
+    category: AdminCount[];
+    status: AdminCount[];
+    eventTypes: (AdminCount & { last30d: number; last7d: number })[];
+    focus: AdminCount[];
+    system: AdminCount[];
+    orgKind: AdminCount[];
+    department: AdminCount[];
+    jobRole: AdminCount[];
+    memberRole: AdminCount[];
+    herdSizes: AdminCount[];
+    goals: AdminCount[];
+    alertReasons: AdminCount[];
+    caseTopics: AdminCount[];
+    postTopics: AdminCount[];
+  };
+  quality: AdminCount[];
   users: {
     id: string;
     email: string;
     name: string;
+    phone: string | null;
+    jobRole: string | null;
+    experienceYears: number | null;
+    demo: boolean;
     createdAt: string | null;
     lastLogin: string | null;
+    sessions: number;
     disabled: boolean;
     onboardingPending: boolean;
-    organizations: string[];
+    organizations: { id: string; name: string; role: string }[];
+    events: number;
+    lastEvent: string | null;
   }[];
   organizations: {
     id: string;
     name: string;
+    demo: boolean;
+    kind: string | null;
+    department: string | null;
+    municipality: string | null;
     createdAt: string | null;
     members: number;
     farms: number;
     animals: number;
     events: number;
+    events7: number;
+    events30: number;
+    areaHa: number;
+    supplies: number;
     lastActivity: string | null;
+    idleDays: number | null;
+    aiQuestions30d: number;
+    alerts: number;
+    cases: number;
+    health: number;
   }[];
   farms: {
     id: string;
     organization: string;
+    organizationId: string;
     name: string;
     location: string | null;
+    focus: string | null;
+    system: string | null;
+    areaHa: number | null;
+    livestockHa: number | null;
+    lat: number | null;
+    lon: number | null;
     animals: number;
+    stockingRate: number | null;
     createdAt: string | null;
   }[];
+  requests: { at: string | null; kind: string; status: string; user: string }[];
   activity: { at: string | null; organization: string; action: string }[];
 }
 
@@ -347,7 +423,8 @@ export const api = {
     request<{ hidden: boolean }>("POST", `/v1/comunidad/${kind}/${id}/reporte`),
   logout: () => request<{ ok: true }>("POST", "/v1/auth/logout"),
   me: () => request<SessionDto>("GET", "/v1/auth/me"),
-  adminOverview: () => request<AdminOverview>("GET", "/v1/admin/overview"),
+  adminOverview: (scope: AdminScope = "all") =>
+    request<AdminOverview>("GET", `/v1/admin/overview?demo=${scope}`),
   saveAvatar: (image: string | null) => request<SessionDto>("PUT", "/v1/me/avatar", { image }),
   demoUsers: () => request<DemoUserDto[]>("GET", "/v1/demo/users"),
   demoLogin: (key: string) => request<SessionDto>("POST", "/v1/demo/login", { key }),
