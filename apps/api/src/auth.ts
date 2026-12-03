@@ -9,9 +9,9 @@ import { consumeInvitation } from "./team.js";
 
 const SESSION_HOURS = 12;
 /**
- * Sesión de la app instalada (PWA): queda abierta hasta que la persona cierre sesión. Dura 400
- * días (lo máximo que un navegador guarda una cookie) y se renueva cada vez que la app se abre o
- * sincroniza (`extendSession`), así que en la práctica no vence.
+ * Sesión recordada: la app la pide siempre (en el navegador y en la app instalada), así que la
+ * persona queda dentro hasta que cierre sesión. Dura 400 días (lo máximo que un navegador guarda
+ * una cookie) y se renueva cada vez que la app abre o sincroniza (`extendSession`).
  */
 export const REMEMBER_HOURS = 24 * 400;
 export const OFFLINE_LEASE_HOURS = 72;

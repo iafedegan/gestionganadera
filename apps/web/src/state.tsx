@@ -29,7 +29,6 @@ import {
   saveKeystore,
   saveSession,
 } from "./lib/session";
-import { canResume, isStandalone, markTabSession } from "./lib/standalone";
 import { type SyncOutcome, runSync } from "./lib/sync";
 
 export interface Counts {
@@ -101,7 +100,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => stored && preferOrg(stored, picked ?? chosenOrg(stored.userId)),
     [stored, picked],
   );
-  const [booting, setBooting] = useState(canResume);
+  // Al abrir siempre se intenta reanudar la sesión guardada en este dispositivo.
+  const [booting, setBooting] = useState(true);
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -154,9 +154,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (out.rejected + out.conflicts > 0)
           parts.push(`${out.rejected + out.conflicts} requieren revisión`);
         setSyncNotice(parts.join(" · "));
-        // Con conexión se renueva el permiso sin conexión (72 h) y, en la app instalada, la sesión.
+        // Con conexión se renuevan el permiso sin conexión (72 h) y la sesión.
         api
-          .me(isStandalone())
+          .me(true)
           .then((s) => {
             saveSession(s);
             setSession(s);
@@ -207,7 +207,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       saveKeystore(s.userId, store);
       saveSession(s);
-      markTabSession(true);
       setSession(s);
       setSessionExpired(false);
       return notice;
@@ -219,7 +218,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (rawEmail, password) => {
       const email = rawEmail.trim().toLowerCase();
       try {
-        const s = await api.login(email, password, isStandalone());
+        const s = await api.login(email, password, true);
         const notice = await enter(s, password);
         setOnline(true);
         return notice ? { ok: true as const, notice } : { ok: true as const };
@@ -285,7 +284,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // si la contraseña coincide, se ingresa directamente en vez de quedar atascado.
           if (!(err instanceof ApiError) || err.status !== 409) throw err;
           try {
-            s = await api.login(email, input.password, isStandalone());
+            s = await api.login(email, input.password, true);
           } catch {
             throw err;
           }
@@ -405,7 +404,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    markTabSession(false);
     if (session) await localdb.forget(session.userId);
     await localdb.lock();
     api.logout().catch(() => undefined);
@@ -416,17 +414,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSyncNotice(null);
   }, [session]);
 
-  // App instalada: al abrir, se reanuda la sesión recordada sin pedir la contraseña y queda
-  // abierta hasta que la persona cierre sesión. Con conexión se confirma (y renueva) con el
-  // servidor; sin ella sigue abierta. En una pestaña recargada vale el permiso de 72 h.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: solo al arrancar
+  // Una vez que la persona ingresa, queda dentro hasta que cierre sesión: al abrir la app (en el
+  // navegador o instalada) se reanuda la sesión recordada sin pedir la contraseña. Con conexión
+  // se confirma y se renueva con el servidor; sin ella sigue abierta.
   useEffect(() => {
-    if (!booting) {
-      // Pestaña nueva del navegador: no se deja abierta la llave de una sesión anterior.
-      const prev = loadSession(lastEmail());
-      if (prev) void localdb.forget(prev.userId);
-      return;
-    }
     const started = Date.now();
     const done = () =>
       window.setTimeout(() => setBooting(false), Math.max(0, 1400 - (Date.now() - started)));
@@ -434,12 +425,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const stored = loadSession(lastEmail());
       if (!stored || !(await localdb.resume(stored.userId))) return done();
       try {
-        const fresh = await api.me(isStandalone());
+        const fresh = await api.me(true);
         saveSession(fresh);
         setSession(fresh);
         setOnline(true);
       } catch (err) {
-        if (err instanceof NetworkError && (isStandalone() || leaseActive(stored))) {
+        if (err instanceof NetworkError) {
           setSession(stored);
           setOnline(false);
         } else {

@@ -52,8 +52,8 @@ const hoursLeft = async (token: string) => {
   return row?.h ?? 0;
 };
 
-describe("sesión de la app instalada", () => {
-  it("dura 12 horas en el navegador y 400 días en la app instalada", async () => {
+describe("sesión que queda abierta hasta cerrar sesión", () => {
+  it("dura 12 horas sin recordar y 400 días recordada (la app siempre la recuerda)", async () => {
     const normal = await loginAs();
     expect(sid(normal)?.maxAge).toBe(12 * 3600);
     const kept = await loginAs(true);
