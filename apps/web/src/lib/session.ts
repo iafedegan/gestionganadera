@@ -35,6 +35,21 @@ export function deviceId(): string {
 }
 
 export const lastEmail = () => read<string>(K.lastEmail) ?? "";
+
+/**
+ * Marca de «hay alguien dentro» en este dispositivo. La lee la página de presentación (misma
+ * dirección) para mandar directo a la app a quien ya ingresó, sin mostrarle la presentación.
+ * No guarda datos de la persona: solo «1».
+ */
+export const SIGNED_IN_KEY = "gg.dentro";
+export function markSignedIn(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN_KEY, "1");
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch {
+    /* sin almacenamiento: la presentación se muestra siempre */
+  }
+}
 export const saveSession = (s: SessionDto) => {
   write(K.lastEmail, s.email);
   write(K.session(s.email), s);

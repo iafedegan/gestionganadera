@@ -407,7 +407,7 @@ export function Login() {
               </button>
             </p>
 
-            <a className="lc-back" href="/">
+            <a className="lc-back" href="/?presentacion">
               <ArrowLeft size={16} aria-hidden="true" /> Volver al sitio
             </a>
           </form>

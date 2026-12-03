@@ -26,6 +26,7 @@ import {
   leaseActive,
   loadKeystore,
   loadSession,
+  markSignedIn,
   saveKeystore,
   saveSession,
 } from "./lib/session";
@@ -102,6 +103,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   // Al abrir siempre se intenta reanudar la sesión guardada en este dispositivo.
   const [booting, setBooting] = useState(true);
+  // La presentación manda directo a la app si hay alguien dentro. Mientras arranca no se toca:
+  // la sesión todavía se está reanudando.
+  useEffect(() => {
+    if (!booting) markSignedIn(stored !== null);
+  }, [stored, booting]);
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
