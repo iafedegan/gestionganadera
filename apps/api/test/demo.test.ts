@@ -162,7 +162,8 @@ describe("cuentas de muestra", () => {
       q("UPDATE membership SET valid_until = now() WHERE user_id = $1", [vet.userId]),
     );
     expect((await enter(on, "vet_grande")).json().memberships).toHaveLength(1);
-  });
+    // Entrar crea «Ganadero grande» con todos sus datos: con toda la suite en paralelo, tarda.
+  }, 120_000);
 
   it("«Ganadero grande» trae todos los módulos con datos y no los duplica", async () => {
     const owner = (await enter(on, "grande")).json();

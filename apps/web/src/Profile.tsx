@@ -30,7 +30,7 @@ import {
   Target,
   X,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExportFormsDialog } from "./ExportForms";
 import { GOALS } from "./Onboarding";
 import { ApiError, api } from "./lib/api";
@@ -291,6 +291,44 @@ function Chips<T extends string>(props: {
   );
 }
 
+/** Campo que el formulario señala como mal llenado (su id) y qué decirle a la persona. */
+const BadField = createContext<{ id: string; message: string } | null>(null);
+
+/**
+ * Dónde está cada respuesta del perfil: el paso del asistente y el campo, para llevar a la persona
+ * justo ahí cuando algo no cuadra.
+ */
+const FIELD_PLACE: Record<string, { step: string; id?: string }> = {
+  goals: { step: "Objetivo" },
+  focus: { step: "Objetivo" },
+  level: { step: "Tamaño" },
+  heads: { step: "Tamaño", id: "pf-heads" },
+  cows: { step: "Tamaño", id: "pf-cows" },
+  areaHa: { step: "Tamaño", id: "pf-area" },
+  system: { step: "Tamaño" },
+  milking: { step: "Tamaño", id: "pf-milking" },
+  milkLitersDay: { step: "Tamaño", id: "pf-liters" },
+  records: { step: "Manejo" },
+  breeding: { step: "Manejo" },
+  pregCheck: { step: "Manejo" },
+  vet: { step: "Manejo" },
+  knowsCost: { step: "Manejo" },
+  workers: { step: "Detalle", id: "pf-workers" },
+  calvingIntervalMonths: { step: "Detalle", id: "pf-interval" },
+  paddocks: { step: "Detalle", id: "pf-paddocks" },
+  restDays: { step: "Detalle", id: "pf-rest" },
+  saleWeightKg: { step: "Detalle", id: "pf-saleweight" },
+  saleAgeMonths: { step: "Detalle", id: "pf-saleage" },
+  supplements: { step: "Detalle" },
+  qualityPay: { step: "Detalle" },
+  certifications: { step: "Detalle" },
+  mainProblem: { step: "Detalle", id: "pf-problem" },
+  exportPlan: { step: "Exportación", id: "pf-country" },
+};
+
+/** Los campos numéricos muestran su error debajo; el resto, abajo del formulario. */
+const inline = (id: string) => id !== "pf-problem" && id !== "pf-country";
+
 function Num(props: {
   id: string;
   label: string;
@@ -299,8 +337,10 @@ function Num(props: {
   hint?: string;
   unit?: string;
 }) {
+  const flagged = useContext(BadField);
+  const bad = flagged?.id === props.id;
   return (
-    <label htmlFor={props.id} className="pf-num">
+    <label htmlFor={props.id} className={bad ? "pf-num bad" : "pf-num"}>
       <span>{props.label}</span>
       <span className="pf-num-row">
         <input
@@ -308,12 +348,21 @@ function Num(props: {
           type="number"
           inputMode="decimal"
           min={0}
+          aria-invalid={bad || undefined}
+          // Al llevar el foco al campo, el lector de pantalla lee también el error.
+          aria-describedby={bad ? `${props.id}-err` : undefined}
           value={props.value}
           onChange={(e) => props.onChange(e.target.value)}
         />
         {props.unit && <em>{props.unit}</em>}
       </span>
-      {props.hint && <small>{props.hint}</small>}
+      {bad ? (
+        <small className="pf-err" id={`${props.id}-err`}>
+          {flagged?.message}
+        </small>
+      ) : (
+        props.hint && <small>{props.hint}</small>
+      )}
     </label>
   );
 }
@@ -336,7 +385,15 @@ export function ProfileWizard(props: {
   const [result, setResult] = useState<Diagnosis | null>(() =>
     props.showResult && props.initial ? diagnose(props.initial) : null,
   );
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
+  // Campo señalado por la última revisión; se limpia apenas la persona lo cambia.
+  const [bad, setBad] = useState<{ field: string; id: string | null } | null>(null);
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setD((x) => ({ ...x, [k]: v }));
+    if (bad?.field === k) {
+      setBad(null);
+      setError(null);
+    }
+  };
 
   // Primera vez: el área y el total de animales salen de lo ya registrado.
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al abrir
@@ -386,7 +443,26 @@ export function ProfileWizard(props: {
   async function finish() {
     const parsed = FarmProfile.safeParse(toInput(d));
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Revise las respuestas.");
+      const issue = parsed.error.issues[0];
+      setError(issue?.message ?? "Revise las respuestas.");
+      // Llevar a la persona al campo: su paso del asistente y el campo, marcado y con el foco.
+      const field = String(issue?.path[0] ?? "");
+      const place = FIELD_PLACE[field];
+      if (place) {
+        const at = steps.findIndex((x) => x.label === place.step);
+        if (at >= 0) setStep(at);
+        setBad({ field, id: place.id ?? null });
+        if (place.id) {
+          const id = place.id;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const el = document.getElementById(id);
+              el?.scrollIntoView({ block: "center", behavior: "smooth" });
+              el?.focus({ preventScroll: true });
+            }),
+          );
+        }
+      }
       return;
     }
     setBusy(true);
@@ -738,8 +814,13 @@ export function ProfileWizard(props: {
         </header>
 
         <div className="ob-body">
-          {body}
-          {error && (
+          <BadField.Provider
+            value={bad?.id && error && inline(bad.id) ? { id: bad.id, message: error } : null}
+          >
+            {body}
+          </BadField.Provider>
+          {/* Si el mensaje ya se ve junto a su campo, no se repite abajo. */}
+          {error && !(bad?.id && inline(bad.id)) && (
             <p role="alert" className="login-alert">
               {error}
             </p>

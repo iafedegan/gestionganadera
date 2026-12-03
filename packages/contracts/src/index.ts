@@ -1,5 +1,52 @@
 import { z } from "zod";
 
+/**
+ * Mensajes de validación en español para lo que no trae uno propio (zod los trae en inglés y la
+ * persona nunca debe ver «Number must be greater than…»). Vale igual en el servidor y en la app.
+ */
+const n = (v: unknown) =>
+  typeof v === "number" || typeof v === "bigint" ? Number(v).toLocaleString("es-CO") : String(v);
+z.setErrorMap((issue, ctx) => {
+  switch (issue.code) {
+    case z.ZodIssueCode.too_small:
+      if (issue.type === "number")
+        return {
+          message: issue.inclusive
+            ? `Debe ser mayor o igual a ${n(issue.minimum)}.`
+            : `Debe ser mayor que ${n(issue.minimum)}.`,
+        };
+      if (issue.type === "string")
+        return { message: `Escriba al menos ${n(issue.minimum)} letras.` };
+      if (issue.type === "array") return { message: `Elija al menos ${n(issue.minimum)}.` };
+      break;
+    case z.ZodIssueCode.too_big:
+      if (issue.type === "number")
+        return {
+          message: issue.inclusive
+            ? `Debe ser menor o igual a ${n(issue.maximum)}.`
+            : `Debe ser menor que ${n(issue.maximum)}.`,
+        };
+      if (issue.type === "string") return { message: `Escriba máximo ${n(issue.maximum)} letras.` };
+      if (issue.type === "array") return { message: `Elija máximo ${n(issue.maximum)}.` };
+      break;
+    case z.ZodIssueCode.invalid_type:
+      return { message: issue.received === "undefined" ? "Falta este dato." : "Dato inválido." };
+    case z.ZodIssueCode.invalid_enum_value:
+    case z.ZodIssueCode.invalid_literal:
+      return { message: "Elija una de las opciones." };
+    case z.ZodIssueCode.not_multiple_of:
+      return { message: "El número no es válido." };
+    case z.ZodIssueCode.invalid_string:
+      return {
+        message:
+          issue.validation === "email" ? "El correo no es válido." : "El formato no es válido.",
+      };
+    case z.ZodIssueCode.invalid_date:
+      return { message: "La fecha no es válida." };
+  }
+  return { message: ctx.defaultError };
+});
+
 /** Contrato compartido cliente/servidor. La especie es parte explícita del modelo (TDR, RF L02). */
 export const Species = z.enum(["bovino", "bufalino"]);
 export type Species = z.infer<typeof Species>;
@@ -566,7 +613,11 @@ export const ProfileKnows = z.enum(["si", "aprox", "no"]);
 export const ProfileSupplement = z.enum(["sal_mineral", "concentrado", "ensilaje", "ninguno"]);
 export const ProfileCert = z.enum(["bpg", "libre_brucelosis", "libre_tuberculosis"]);
 
-const heads = z.number().int().min(0).max(200_000);
+const heads = z
+  .number()
+  .int("Use un número entero de animales.")
+  .min(0, "El número de animales no puede ser negativo.")
+  .max(200_000, "Revise el número de animales: es demasiado alto.");
 
 /**
  * Respuestas del perfil de la finca. Los básicos son obligatorios para cualquier tamaño;
@@ -600,18 +651,49 @@ export const FarmProfile = z
     vet: ProfileVet,
     knowsCost: ProfileKnows,
     milking: heads.optional(),
-    milkLitersDay: z.number().min(0).max(1_000_000).optional(),
+    milkLitersDay: z
+      .number()
+      .min(0, "Los litros por día no pueden ser negativos.")
+      .max(1_000_000, "Revise los litros por día: son demasiados.")
+      .optional(),
     // Completo
-    workers: z.number().int().min(0).max(5000).optional(),
-    calvingIntervalMonths: z.number().min(9).max(36).optional(),
+    workers: z
+      .number()
+      .int("Trabajadores: use un número entero.")
+      .min(0, "Trabajadores: no puede ser negativo.")
+      .max(5000, "Trabajadores: máximo 5.000.")
+      .optional(),
+    calvingIntervalMonths: z
+      .number()
+      .min(9, "El tiempo entre partos va en meses, entre 9 y 36 (lo usual es de 12 a 15).")
+      .max(36, "El tiempo entre partos va en meses, entre 9 y 36 (lo usual es de 12 a 15).")
+      .optional(),
     supplements: z.array(ProfileSupplement).max(4).optional(),
-    paddocks: z.number().int().min(0).max(10_000).optional(),
-    restDays: z.number().int().min(0).max(365).optional(),
-    saleWeightKg: z.number().min(0).max(1500).optional(),
-    saleAgeMonths: z.number().min(0).max(120).optional(),
+    paddocks: z
+      .number()
+      .int("Número de potreros: use un número entero.")
+      .min(0, "Número de potreros: no puede ser negativo.")
+      .max(10_000, "Número de potreros: máximo 10.000.")
+      .optional(),
+    restDays: z
+      .number()
+      .int("Descanso de los potreros: use días enteros.")
+      .min(0, "Descanso de los potreros: no puede ser negativo.")
+      .max(365, "Descanso de los potreros: máximo 365 días.")
+      .optional(),
+    saleWeightKg: z
+      .number()
+      .min(0, "Peso de venta: no puede ser negativo.")
+      .max(1500, "Peso de venta: máximo 1.500 kg.")
+      .optional(),
+    saleAgeMonths: z
+      .number()
+      .min(0, "Edad de venta: no puede ser negativa.")
+      .max(120, "Edad de venta: máximo 120 meses.")
+      .optional(),
     qualityPay: z.enum(["si", "no"]).optional(),
     certifications: z.array(ProfileCert).max(3).optional(),
-    mainProblem: z.string().trim().max(300).optional(),
+    mainProblem: z.string().trim().max(300, "Cuente el problema en máximo 300 letras.").optional(),
     exportPlan: ExportAnswers.optional(),
   })
   .superRefine((p, ctx) => {

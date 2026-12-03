@@ -3135,3 +3135,21 @@ dialog.ask-dialog::backdrop {
     clip: rect(0 0 0 0);
   }
 }
+
+/* Perfil de la finca: el campo que hay que corregir queda marcado. */
+.pf-num.bad > span:first-child {
+  color: #b3202e;
+  font-weight: 700;
+}
+.pf-num.bad input {
+  border-color: #d22f3c;
+  box-shadow: 0 0 0 3px rgb(210 47 60 / 0.15);
+}
+.pf-num .pf-err {
+  color: #b3202e;
+  font-weight: 600;
+}
+/* Un error debajo de un campo no estira a su vecino de fila. */
+.pf-grid {
+  align-items: start;
+}
