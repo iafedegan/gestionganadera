@@ -118,6 +118,12 @@ async function request<T>(
 }
 
 /** Respuesta de /v1/admin/overview (zona de administración de la plataforma). */
+export interface AdminDeleteResult {
+  id: string;
+  email: string;
+  outcome: "borrado" | "anonimizado" | "protegido" | "no_existe";
+  organizationsDeleted: number;
+}
 export type AdminScope = "all" | "real" | "demo";
 export interface AdminCount {
   label: string;
@@ -423,6 +429,8 @@ export const api = {
     request<{ hidden: boolean }>("POST", `/v1/comunidad/${kind}/${id}/reporte`),
   logout: () => request<{ ok: true }>("POST", "/v1/auth/logout"),
   me: () => request<SessionDto>("GET", "/v1/auth/me"),
+  adminDeleteUsers: (ids: string[], confirm: string) =>
+    request<{ results: AdminDeleteResult[] }>("POST", "/v1/admin/users/delete", { ids, confirm }),
   adminOverview: (scope: AdminScope = "all") =>
     request<AdminOverview>("GET", `/v1/admin/overview?demo=${scope}`),
   saveAvatar: (image: string | null) => request<SessionDto>("PUT", "/v1/me/avatar", { image }),

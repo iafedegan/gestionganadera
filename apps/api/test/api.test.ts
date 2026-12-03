@@ -1335,3 +1335,88 @@ describe("zona de administración de la plataforma", () => {
     }
   });
 });
+
+describe("borrado de usuarios desde la administración", () => {
+  it("borra la cuenta y su ganadería con todo, protege a los administradores y exige confirmar", async () => {
+    const reg = async (email: string, ip: string) => {
+      const r = await app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        headers: H,
+        remoteAddress: ip,
+        payload: {
+          displayName: "Persona Borrable",
+          email,
+          password: "ganado2026",
+          organizationName: "Hacienda Borrable",
+          acceptTerms: true,
+        },
+      });
+      expect(r.statusCode).toBe(201);
+      return {
+        id: r.json().userId as string,
+        cookie: `sid=${r.cookies.find((x) => x.name === "sid")?.value}`,
+      };
+    };
+    const victimEmail = `borrar-${uuidv7()}@test.local`;
+    const victim = await reg(victimEmail, "10.55.1.1");
+    const orgId = (
+      await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie: victim.cookie } })
+    ).json().memberships[0].organizationId as string;
+    const farm = await app.inject({
+      method: "POST",
+      url: "/v1/farms",
+      headers: { ...H, cookie: victim.cookie },
+      payload: {
+        organizationId: orgId,
+        code: "B-1",
+        name: "Finca borrable",
+        speciesPresent: ["bovino"],
+      },
+    });
+    expect(farm.statusCode).toBe(201);
+
+    const adminEmail = `admin-${uuidv7()}@test.local`;
+    const admin = await reg(adminEmail, "10.55.1.2");
+    const prev = process.env.PLATFORM_ADMINS;
+    process.env.PLATFORM_ADMINS = adminEmail;
+    const del = (ids: string[], confirm = "BORRAR") =>
+      app.inject({
+        method: "POST",
+        url: "/v1/admin/users/delete",
+        headers: { ...H, cookie: admin.cookie },
+        payload: { ids, confirm },
+      });
+    try {
+      expect((await del([victim.id], "no")).statusCode).toBe(400);
+      const self = await del([admin.id]);
+      expect(self.json().results[0].outcome).toBe("protegido");
+
+      const ok = await del([victim.id]);
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().results[0]).toMatchObject({ outcome: "borrado", organizationsDeleted: 1 });
+      const login = await app.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        headers: H,
+        payload: { email: victimEmail, password: "ganado2026" },
+      });
+      expect(login.statusCode).toBe(401);
+      const left = await db.admin((q) => q("SELECT 1 FROM organization WHERE id = $1", [orgId]));
+      expect(left).toHaveLength(0);
+      const again = await del([victim.id]);
+      expect(again.json().results[0].outcome).toBe("no_existe");
+    } finally {
+      if (prev === undefined) Reflect.deleteProperty(process.env, "PLATFORM_ADMINS");
+      else process.env.PLATFORM_ADMINS = prev;
+    }
+    // Quien no es administrador no puede borrar.
+    const denied = await app.inject({
+      method: "POST",
+      url: "/v1/admin/users/delete",
+      headers: { ...H, cookie: await loginAs("dueno-a@test.local") },
+      payload: { ids: [admin.id], confirm: "BORRAR" },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+});

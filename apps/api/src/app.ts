@@ -105,7 +105,7 @@ import {
   staffInbox,
   verifyRecommendation,
 } from "./extension.js";
-import { isPlatformAdmin, platformOverview } from "./platformAdmin.js";
+import { deleteUsers, isPlatformAdmin, platformOverview } from "./platformAdmin.js";
 import { createFarm, listFarms, pull, push, updateFarm } from "./sync.js";
 import {
   acceptInvitation,
@@ -1554,6 +1554,24 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const q = req.query as { demo?: string };
     const scope = q.demo === "real" || q.demo === "demo" ? q.demo : "all";
     return platformOverview(db, scope);
+  });
+
+  // Borrado de cuentas desde la administración. Exige escribir la palabra BORRAR.
+  app.post("/v1/admin/users/delete", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (!isPlatformAdmin(a.user.email)) {
+      return reply.code(403).send({ error: "PROHIBIDO", message: "Solo para administradores." });
+    }
+    const body = z
+      .object({ ids: z.array(z.string().uuid()).min(1).max(500), confirm: z.literal("BORRAR") })
+      .safeParse(req.body);
+    if (!body.success) {
+      return reply
+        .code(400)
+        .send({ error: "VALIDACION", message: "Escriba BORRAR para confirmar y elija usuarios." });
+    }
+    const results = await deleteUsers(db, { id: a.user.id, email: a.user.email }, body.data.ids);
+    return { results };
   });
 
   app.get("/v1/auth/me", { preHandler: requireSession }, async (req) => {

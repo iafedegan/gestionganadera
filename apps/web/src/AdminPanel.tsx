@@ -15,7 +15,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { AreaChart, Donut, Empty, FarmMap, Funnel, HBars, Health, n, pct } from "./AdminCharts";
 import { DataTable, Panel, Stat, Tabs, downloadCsv } from "./kit";
-import { type AdminOverview, type AdminScope, api } from "./lib/api";
+import { type AdminDeleteResult, type AdminOverview, type AdminScope, api } from "./lib/api";
 import { useApp } from "./state";
 
 type Tab = "ganaderias" | "usuarios" | "fincas" | "actividad" | "solicitudes";
@@ -84,6 +84,44 @@ export function AdminPanel() {
   const [tab, setTab] = useState<Tab>("ganaderias");
   const [metric, setMetric] = useState<Metric>("activos");
   const [orgId, setOrgId] = useState<string | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [word, setWord] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
+  const me = useApp().session;
+
+  const protectedUser = useCallback(
+    (u: AdminOverview["users"][number]) => u.id === me?.userId || u.email === me?.email,
+    [me],
+  );
+  const toggle = (id: string) =>
+    setSel((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  async function runDelete() {
+    setDeleting(true);
+    setDeleteMsg(null);
+    try {
+      const { results } = await api.adminDeleteUsers([...sel], word);
+      const c = (o: AdminDeleteResult["outcome"]) => results.filter((r) => r.outcome === o).length;
+      setDeleteMsg(
+        `${c("borrado")} borrados, ${c("anonimizado")} anonimizados (tenían datos en ganaderías compartidas), ${c("protegido")} protegidos.`,
+      );
+      setSel(new Set());
+      setConfirming(false);
+      setWord("");
+      await load(scope);
+    } catch (err) {
+      setDeleteMsg(err instanceof Error ? err.message : "No se pudo borrar.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const load = useCallback(async (s: AdminScope) => {
     setLoading(true);
@@ -530,45 +568,119 @@ export function AdminPanel() {
                 }
                 placeholder="Buscar por nombre, correo, cargo o ganadería"
                 toolbar={
-                  <CsvButton
-                    name="usuarios"
-                    head={[
-                      "Nombre",
-                      "Correo",
-                      "Celular",
-                      "Cargo",
-                      "Años de experiencia",
-                      "Muestra",
-                      "Ganadería (rol)",
-                      "Estado",
-                      "Registro",
-                      "Último ingreso",
-                      "Sesiones",
-                      "Eventos registrados",
-                    ]}
-                    rows={data.users.map((u) => [
-                      u.name,
-                      u.email,
-                      u.phone ?? "",
-                      u.jobRole ?? "",
-                      u.experienceYears ?? "",
-                      u.demo ? "sí" : "no",
-                      u.organizations
-                        .map((o) => `${o.name} (${ROLE[o.role] ?? o.role})`)
-                        .join(" | "),
-                      u.disabled
-                        ? "Desactivado"
-                        : u.onboardingPending
-                          ? "Sin terminar asistente"
-                          : "Activo",
-                      u.createdAt ?? "",
-                      u.lastLogin ?? "",
-                      u.sessions,
-                      u.events,
-                    ])}
-                  />
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        setSel(
+                          new Set(
+                            data.users.filter((u) => u.demo && !protectedUser(u)).map((u) => u.id),
+                          ),
+                        )
+                      }
+                    >
+                      Elegir los de muestra
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        setSel(
+                          new Set(
+                            data.users
+                              .filter((u) => !u.lastLogin && !protectedUser(u))
+                              .map((u) => u.id),
+                          ),
+                        )
+                      }
+                    >
+                      Elegir los que nunca ingresaron
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        setSel(
+                          new Set(data.users.filter((u) => !protectedUser(u)).map((u) => u.id)),
+                        )
+                      }
+                    >
+                      Elegir todos
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={sel.size === 0}
+                      onClick={() => setSel(new Set())}
+                    >
+                      Quitar selección
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ background: "#c0453a" }}
+                      disabled={sel.size === 0}
+                      onClick={() => setConfirming(true)}
+                    >
+                      Borrar elegidos ({sel.size})
+                    </button>
+                    <CsvButton
+                      name="usuarios"
+                      head={[
+                        "Nombre",
+                        "Correo",
+                        "Celular",
+                        "Cargo",
+                        "Años de experiencia",
+                        "Muestra",
+                        "Ganadería (rol)",
+                        "Estado",
+                        "Registro",
+                        "Último ingreso",
+                        "Sesiones",
+                        "Eventos registrados",
+                      ]}
+                      rows={data.users.map((u) => [
+                        u.name,
+                        u.email,
+                        u.phone ?? "",
+                        u.jobRole ?? "",
+                        u.experienceYears ?? "",
+                        u.demo ? "sí" : "no",
+                        u.organizations
+                          .map((o) => `${o.name} (${ROLE[o.role] ?? o.role})`)
+                          .join(" | "),
+                        u.disabled
+                          ? "Desactivado"
+                          : u.onboardingPending
+                            ? "Sin terminar asistente"
+                            : "Activo",
+                        u.createdAt ?? "",
+                        u.lastLogin ?? "",
+                        u.sessions,
+                        u.events,
+                      ])}
+                    />
+                  </>
                 }
                 cols={[
+                  {
+                    key: "sel",
+                    label: "Elegir",
+                    render: (u) =>
+                      protectedUser(u) ? (
+                        <span title="Su propia cuenta está protegida">🔒</span>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          aria-label={`Elegir a ${u.name}`}
+                          checked={sel.has(u.id)}
+                          onChange={() => toggle(u.id)}
+                          style={{ width: 20, height: 20 }}
+                        />
+                      ),
+                  },
                   {
                     key: "n",
                     label: "Nombre",
@@ -822,6 +934,92 @@ export function AdminPanel() {
             </Card>
           )}
         </>
+      )}
+
+      {deleteMsg && (
+        <output className="login-alert" style={{ marginTop: 12, display: "block" }}>
+          {deleteMsg}
+        </output>
+      )}
+
+      {confirming && data && (
+        <dialog
+          open
+          aria-labelledby="del-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            maxWidth: "none",
+            maxHeight: "none",
+            margin: 0,
+            border: "none",
+            background: "rgb(5 16 11 / 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+            zIndex: 50,
+          }}
+        >
+          <div
+            className="card"
+            style={{ maxWidth: 520, width: "100%", padding: 20, display: "grid", gap: 12 }}
+          >
+            <h2 id="del-title" style={{ margin: 0, color: "#c0453a" }}>
+              Borrar {sel.size} {sel.size === 1 ? "usuario" : "usuarios"}
+            </h2>
+            <p style={{ margin: 0 }}>
+              Se borra la cuenta y, si es la única persona de su ganadería,{" "}
+              <b>toda la ganadería con sus fincas, animales y eventos</b>. Si tiene datos en una
+              ganadería compartida, la cuenta queda anonimizada y esos datos se conservan.{" "}
+              <b>Esto no se puede deshacer.</b>
+            </p>
+            <ul
+              style={{ margin: 0, paddingLeft: 18, maxHeight: 140, overflow: "auto", fontSize: 13 }}
+            >
+              {data.users
+                .filter((u) => sel.has(u.id))
+                .map((u) => (
+                  <li key={u.id}>
+                    {u.name} · {u.email}
+                  </li>
+                ))}
+            </ul>
+            <label className="field">
+              <span className="field-label">Escriba BORRAR para confirmar</span>
+              <span className="field-box">
+                <input
+                  value={word}
+                  onChange={(e) => setWord(e.target.value)}
+                  autoCapitalize="characters"
+                  placeholder="BORRAR"
+                />
+              </span>
+            </label>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setConfirming(false);
+                  setWord("");
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ background: "#c0453a" }}
+                disabled={word !== "BORRAR" || deleting}
+                onClick={() => void runDelete()}
+              >
+                {deleting ? "Borrando…" : "Borrar definitivamente"}
+              </button>
+            </div>
+          </div>
+        </dialog>
       )}
     </main>
   );

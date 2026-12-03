@@ -592,3 +592,143 @@ export async function platformOverview(db: Db, scope: DemoScope = "all") {
 }
 
 export type PlatformOverview = Awaited<ReturnType<typeof platformOverview>>;
+
+export interface DeleteResult {
+  id: string;
+  email: string;
+  outcome: "borrado" | "anonimizado" | "protegido" | "no_existe";
+  organizationsDeleted: number;
+}
+
+const qi = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/**
+ * Borra cuentas de usuario desde la administración de la plataforma.
+ * - Los administradores de la plataforma y quien ejecuta el borrado quedan protegidos.
+ * - Las ganaderías donde la persona es la única integrante se borran completas, con todos sus datos.
+ * - Si la persona queda referenciada por datos de una ganadería compartida (animales, eventos
+ *   inmutables…), no se puede borrar sin dañarlos: la cuenta se anonimiza (sin correo, nombre ni
+ *   acceso) y esos datos se conservan.
+ * Todo ocurre en una sola transacción y deja constancia en `platform_audit`.
+ */
+export async function deleteUsers(
+  db: Db,
+  admin: { id: string; email: string },
+  ids: string[],
+): Promise<DeleteResult[]> {
+  const admins = platformAdmins();
+  return db.admin(async (q) => {
+    const results: DeleteResult[] = [];
+    // Tablas con columna organization_id (datos de cada ganadería) y claves hacia app_user.
+    const orgTables = (
+      await q<{ t: string }>(
+        `SELECT DISTINCT c.table_name AS t FROM information_schema.columns c
+           JOIN information_schema.tables x ON x.table_schema = c.table_schema AND x.table_name = c.table_name
+          WHERE c.table_schema = current_schema() AND c.column_name = 'organization_id'
+            AND x.table_type = 'BASE TABLE' AND c.table_name NOT IN ('organization', 'membership')`,
+      )
+    ).map((r) => r.t);
+    const userRefs = await q<{ tbl: string; col: string }>(
+      `SELECT c.conrelid::regclass::text AS tbl, a.attname AS col
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid = 'app_user'::regclass`,
+    );
+    const orgTableSet = new Set(orgTables);
+    const bare = (t: string) => t.replace(/^.*\./, "").replace(/"/g, "");
+
+    for (const id of ids) {
+      const [u] = await q<{ id: string; email: string }>(
+        "SELECT id, email FROM app_user WHERE id = $1",
+        [id],
+      );
+      if (!u) {
+        results.push({ id, email: "", outcome: "no_existe", organizationsDeleted: 0 });
+        continue;
+      }
+      if (u.id === admin.id || admins.has(u.email.toLowerCase())) {
+        results.push({ id, email: u.email, outcome: "protegido", organizationsDeleted: 0 });
+        continue;
+      }
+
+      // 1. Ganaderías donde es la única persona: se borran completas.
+      const sole = await q<{ organization_id: string }>(
+        `SELECT m.organization_id FROM membership m
+          WHERE m.user_id = $1
+            AND NOT EXISTS (SELECT 1 FROM membership o WHERE o.organization_id = m.organization_id AND o.user_id <> $1)`,
+        [id],
+      );
+      for (const { organization_id: orgId } of sole) {
+        await q("SELECT set_config('app.org_id', $1, true)", [orgId]);
+        for (const t of orgTables) await q(`ALTER TABLE ${qi(t)} DISABLE TRIGGER USER`);
+        let pending = [...orgTables];
+        for (let pass = 0; pass < 8 && pending.length > 0; pass++) {
+          const next: string[] = [];
+          for (const t of pending) {
+            await q("SAVEPOINT purge");
+            try {
+              await q(`DELETE FROM ${qi(t)} WHERE organization_id = $1`, [orgId]);
+              await q("RELEASE SAVEPOINT purge");
+            } catch {
+              await q("ROLLBACK TO SAVEPOINT purge");
+              next.push(t);
+            }
+          }
+          pending = next;
+        }
+        for (const t of orgTables) await q(`ALTER TABLE ${qi(t)} ENABLE TRIGGER USER`);
+        if (pending.length > 0) throw new Error(`No se pudo vaciar ${pending.join(", ")}.`);
+        await q("DELETE FROM membership WHERE organization_id = $1", [orgId]);
+        await q("DELETE FROM organization WHERE id = $1", [orgId]);
+      }
+
+      // 2. Lo propio de la persona que no es dato de una ganadería.
+      for (const r of userRefs) {
+        if (orgTableSet.has(bare(r.tbl))) continue;
+        await q("SAVEPOINT own");
+        try {
+          await q(`DELETE FROM ${r.tbl} WHERE ${qi(r.col)} = $1`, [id]);
+          await q("RELEASE SAVEPOINT own");
+        } catch {
+          await q("ROLLBACK TO SAVEPOINT own");
+        }
+      }
+
+      // 3. La cuenta: se borra; si aún hay datos compartidos que la refieren, se anonimiza.
+      let outcome: DeleteResult["outcome"] = "borrado";
+      await q("SAVEPOINT acct");
+      try {
+        await q("DELETE FROM app_user WHERE id = $1", [id]);
+        await q("RELEASE SAVEPOINT acct");
+      } catch {
+        await q("ROLLBACK TO SAVEPOINT acct");
+        await q("DELETE FROM membership WHERE user_id = $1", [id]);
+        await q(
+          `UPDATE app_user
+              SET email = 'eliminado-' || id::text || '@eliminado.invalid',
+                  display_name = 'Usuario eliminado', password_hash = '!', disabled_at = now(),
+                  phone = NULL, job_role = NULL, onboarding_pending = false
+            WHERE id = $1`,
+          [id],
+        );
+        outcome = "anonimizado";
+      }
+      results.push({ id, email: u.email, outcome, organizationsDeleted: sole.length });
+    }
+
+    await q(
+      "INSERT INTO platform_audit (admin_email, action, detail) VALUES ($1, 'usuarios.borrar', $2::jsonb)",
+      [
+        admin.email,
+        JSON.stringify({
+          results: results.map((r) => ({
+            email: r.email,
+            outcome: r.outcome,
+            orgs: r.organizationsDeleted,
+          })),
+        }),
+      ],
+    );
+    return results;
+  });
+}
