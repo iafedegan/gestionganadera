@@ -1,15 +1,8 @@
-import {
-  ArrowLeft,
-  Building2,
-  PawPrint,
-  RefreshCw,
-  ShieldCheck,
-  Tractor,
-  Users,
-} from "lucide-react";
+import { Building2, LogOut, PawPrint, RefreshCw, ShieldCheck, Tractor, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DataTable, Panel, Stat, Tabs } from "./kit";
 import { type AdminOverview, api } from "./lib/api";
+import { useApp } from "./state";
 
 type Tab = "usuarios" | "ganaderias" | "fincas" | "actividad";
 
@@ -26,7 +19,8 @@ const fecha = (v: string | null) =>
 const n = (v: number) => v.toLocaleString("es-CO");
 
 /** Zona de administración de la plataforma: todo lo que hay en la aplicación, solo lectura. */
-export function AdminPanel({ onClose }: { onClose(): void }) {
+export function AdminPanel() {
+  const { logout } = useApp();
   const [data, setData] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,8 +43,8 @@ export function AdminPanel({ onClose }: { onClose(): void }) {
   return (
     <main className="admin-zone" style={{ padding: 16, maxWidth: 1200, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-          <ArrowLeft size={18} aria-hidden="true" /> Volver a la app
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void logout()}>
+          <LogOut size={18} aria-hidden="true" /> Cerrar sesión
         </button>
         <span style={{ flex: 1 }} />
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()}>

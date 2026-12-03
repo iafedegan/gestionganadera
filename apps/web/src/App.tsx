@@ -69,13 +69,6 @@ export function App() {
     doc.startViewTransition(() => flushSync(() => setModule(m)));
   }, []);
   const [syncOpen, setSyncOpen] = useState(false);
-  // El administrador de la plataforma entra directo a su panel.
-  const [adminOpen, setAdminOpen] = useState(true);
-  useEffect(() => {
-    const open = () => setAdminOpen(true);
-    window.addEventListener("gg:admin", open);
-    return () => window.removeEventListener("gg:admin", open);
-  }, []);
   const setup = useSetup();
 
   // Invitación pendiente de alguien que ya tenía cuenta: se acepta apenas inicia sesión.
@@ -109,15 +102,8 @@ export function App() {
 
   if (booting) return <Splash />;
   if (!session) return <Login />;
-  if (session.platformAdmin && adminOpen)
-    return (
-      <AdminPanel
-        onClose={() => {
-          setAdminOpen(false);
-          if (location.search.includes("admin")) history.replaceState(null, "", location.pathname);
-        }}
-      />
-    );
+  // El administrador de la plataforma no es ganadero: solo ve su panel.
+  if (session.platformAdmin) return <AdminPanel />;
   if (session.onboardingPending && !session.platformAdmin) return <OnboardingWizard />;
   // Sin ganaderías: personal del gremio (Secretario Técnico) o una cuenta aún sin invitación.
   if (session.memberships.length === 0) return <StaffGate />;
