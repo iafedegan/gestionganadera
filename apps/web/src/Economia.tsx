@@ -1,6 +1,7 @@
 import { Coins, PiggyBank, Receipt, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHead } from "./components";
+import { richOr } from "./erpRich";
 import { BUDGET as BUDGET_DEMO, MOV_SEED, type Mov, milkHistory } from "./herd";
 import {
   type AlertItem,
@@ -28,6 +29,7 @@ import {
   today,
   useStore,
 } from "./kit";
+import { useIntent } from "./lib/intent";
 import { useApp } from "./state";
 
 type Tab = "panel" | "movimientos" | "presupuesto" | "costos" | "flujo" | "indicadores";
@@ -58,11 +60,12 @@ const TONES: Tone[] = [
 
 export function EconomiaScreen() {
   // Datos de ejemplo solo en la cuenta demo; las cuentas reales empiezan vacías.
-  const BUDGET = demoOnly(BUDGET_DEMO);
+  const BUDGET = demoOnly(richOr("budget", BUDGET_DEMO));
   const { notify } = useApp();
   const [movs, add, reset] = useStore<Mov>("movs-eco", MOV_SEED);
   const [tab, setTab] = useState<Tab>("panel");
   const [open, setOpen] = useState<"Ingreso" | "Egreso" | null>(null);
+  useIntent("economia", ["Ingreso", "Egreso"] as const, setOpen);
   const [tipoF, setTipoF] = useState<"Todos" | "Ingreso" | "Egreso">("Todos");
   const [esc, setEsc] = useState({ precio: 0, alimento: 0, litros: 0 });
 

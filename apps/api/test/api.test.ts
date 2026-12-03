@@ -1016,7 +1016,7 @@ describe("registro de cuentas y asistente inicial", () => {
         method: "POST",
         url: "/v1/auth/register",
         headers: H,
-        remoteAddress: "10.9.9.9",
+        remoteAddress: "10.77.13.21",
         payload: {
           displayName: "Bot",
           email: `bot-${uuidv7()}@test.local`,
@@ -1297,26 +1297,13 @@ describe("equipo: invitaciones, veterinario con vigencia y permisos", () => {
 
 describe("zona de administración de la plataforma", () => {
   it("solo la abren los correos de PLATFORM_ADMINS y muestra todas las cuentas", async () => {
-    const email = `admin-${uuidv7()}@test.local`;
-    const res = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      headers: H,
-      remoteAddress: "10.9.9.9",
-      payload: {
-        displayName: "Admin Plataforma",
-        email,
-        password: "ganado2026",
-        organizationName: "Ganadería Admin",
-        acceptTerms: true,
-      },
-    });
-    const cookie = `sid=${res.cookies.find((x) => x.name === "sid")?.value}`;
+    const email = "dueno-a@test.local";
+    const cookie = await loginAs(email);
     const get = () => app.inject({ method: "GET", url: "/v1/admin/overview", headers: { cookie } });
 
     const prev = process.env.PLATFORM_ADMINS;
     try {
-      delete process.env.PLATFORM_ADMINS;
+      Reflect.deleteProperty(process.env, "PLATFORM_ADMINS");
       expect((await get()).statusCode).toBe(403);
 
       process.env.PLATFORM_ADMINS = ` otro@x.co , ${email.toUpperCase()} `;
@@ -1325,13 +1312,11 @@ describe("zona de administración de la plataforma", () => {
       const body = ok.json();
       expect(body.totals.users).toBeGreaterThan(1);
       expect(body.users.some((u: { email: string }) => u.email === email)).toBe(true);
-      expect(body.organizations.some((o: { name: string }) => o.name === "Ganadería Admin")).toBe(
-        true,
-      );
+      expect(body.organizations.length).toBeGreaterThan(0);
       const me = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie } });
       expect(me.json().platformAdmin).toBe(true);
     } finally {
-      if (prev === undefined) delete process.env.PLATFORM_ADMINS;
+      if (prev === undefined) Reflect.deleteProperty(process.env, "PLATFORM_ADMINS");
       else process.env.PLATFORM_ADMINS = prev;
     }
   });

@@ -1,9 +1,17 @@
-import type { AssistantRequest } from "@ganaderia/contracts";
-import { ArrowUp, Sparkles, Stethoscope, Trash2, X } from "lucide-react";
+import type { AssistantRequest, KnowledgeSourceDto } from "@ganaderia/contracts";
+import { detectEmergency } from "@ganaderia/domain";
+import { ArrowUp, BookOpen, Stethoscope, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useFarms } from "./animals";
+import { AnswerVisuals, useHerdSnapshot } from "./AssistantVisuals";
+import { CowBot } from "./CowBot";
+import { AnimalAsk, EmergencyCard, useEmergencyAlert } from "./Emergency";
+import { EscalateDialog } from "./Extension";
+import { useActiveFarm, useFarms } from "./animals";
+import { tagsIn } from "./lib/animalCompare";
 import { ApiError, NetworkError, api } from "./lib/api";
+import { isDemoEmail } from "./lib/avatar";
 import { getSoil, getWeather, texture, thi } from "./lib/farmIntel";
+import { localAi } from "./lib/localAi";
 import { useApp } from "./state";
 
 /**
@@ -14,6 +22,8 @@ import { useApp } from "./state";
 interface Turn {
   role: "user" | "assistant";
   text: string;
+  /** Notas de CONtexto Ganadero que la respuesta cita como [n]. */
+  sources?: KnowledgeSourceDto[];
 }
 
 const SUGGESTIONS = [
@@ -23,6 +33,8 @@ const SUGGESTIONS = [
   "¿Qué partos vienen en los próximos dos meses?",
   "¿Qué animales están en retiro de leche o carne?",
   "Con mi tipo de suelo, ¿qué debo tener en cuenta en los potreros?",
+  "¿Qué ajustes le haría a mi hato este mes?",
+  "¿Cómo mejoro la rotación y la carga de mis potreros?",
 ];
 
 const histKey = (org: string) => `gg.asis.${org}`;
@@ -132,42 +144,39 @@ function Rich({ text }: { text: string }) {
   return <>{blocks}</>;
 }
 
-/** Tarjeta de Inicio: una puerta de entrada con preguntas listas para tocar. */
-export function AssistantCard() {
-  const [open, setOpen] = useState<string | null | false>(false);
+/** Fuentes del gremio citadas en la respuesta: se abren en CONtexto Ganadero. */
+function Sources({ items }: { items: KnowledgeSourceDto[] }) {
   return (
-    <article className="card asis-card">
-      <div className="asis-card-head">
-        <span className="asis-badge" aria-hidden="true">
-          <Sparkles size={22} />
-        </span>
-        <div>
-          <h2>Pregúntele a su finca</h2>
-          <p>
-            Responde con los datos de su hato, el clima y el suelo. Orienta; no reemplaza al
-            veterinario.
-          </p>
-        </div>
-      </div>
-      <div className="asis-chips">
-        {SUGGESTIONS.slice(0, 3).map((s) => (
-          <button key={s} type="button" className="asis-chip" onClick={() => setOpen(s)}>
-            {s}
-          </button>
+    <aside className="asis-sources" aria-label="Fuentes de CONtexto Ganadero">
+      <p>
+        <BookOpen size={14} aria-hidden="true" /> Fuentes de CONtexto Ganadero
+      </p>
+      <ol>
+        {items.map((s) => (
+          <li key={s.n}>
+            <span className="asis-src-n">[{s.n}]</span>{" "}
+            <a href={s.url} target="_blank" rel="noopener noreferrer">
+              {s.title}
+            </a>
+            {s.kind === "archivo" && <small> · archivo histórico</small>}
+          </li>
         ))}
-      </div>
-      <button type="button" className="btn btn-primary asis-open" onClick={() => setOpen(null)}>
-        <Sparkles size={18} aria-hidden="true" /> Hacer una pregunta
-      </button>
-      {open !== false && <AssistantDialog initial={open} onClose={() => setOpen(false)} />}
-    </article>
+      </ol>
+    </aside>
   );
 }
 
+/** Tarjeta de Inicio: una puerta de entrada con preguntas listas para tocar. */
 export function AssistantDialog(props: { initial: string | null; onClose(): void }) {
-  const { orgId, online } = useApp();
+  const { orgId, online, session } = useApp();
+  const ownAi = session && isDemoEmail(session.email) ? localAi(session.userId) : null;
+  const hasOwnAi = ownAi !== null;
   const farms = useFarms();
-  const farm = farms.find((f) => f.latitude != null && f.longitude != null) ?? farms[0];
+  const active = useActiveFarm();
+  const farm =
+    farms.find((f) => f.id === active) ??
+    farms.find((f) => f.latitude != null && f.longitude != null) ??
+    farms[0];
   const ref = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -178,36 +187,91 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const sentInitial = useRef(false);
+  const snapshot = useHerdSnapshot();
+  const emergency = useEmergencyAlert();
+  const [asking, setAsking] = useState<{ reason: string; message: string } | null>(null);
+  const [escalate, setEscalate] = useState<{ question: string; aiAnswer: string } | null>(null);
 
   useEffect(() => {
     ref.current?.showModal();
     api
-      .assistantStatus()
-      .then((s) => setEnabled(s.enabled))
+      .assistantStatus(orgId)
+      .then((s) => setEnabled(s.enabled || hasOwnAi))
       .catch(() => setEnabled(null));
-  }, []);
+  }, [orgId, hasOwnAi]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: desplazar al final con cada mensaje
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
-  }, [turns.length, busy]);
+    const list = listRef.current;
+    if (!list) return;
+    // Una respuesta nueva se lee desde su comienzo, no desde el final.
+    const last = list.querySelector<HTMLElement>(".asis-msg:last-of-type");
+    const top =
+      !busy && turns.at(-1)?.role === "assistant" && last
+        ? last.offsetTop - list.offsetTop - 8
+        : list.scrollHeight;
+    list.scrollTo({ top, behavior: "smooth" });
+  }, [turns.length, busy, asking, emergency.alert?.status]);
+
+  /** En una emergencia la IA no contesta: se avisa al veterinario. */
+  function raise(reason: string, q: string, kept: Turn[]) {
+    saveHistory(orgId, kept);
+    emergency.clear();
+    // Si ya nombró el arete se envía de una vez; si no, se pregunta cuál es.
+    const [tag] = tagsIn(
+      q,
+      snapshot.herd.map((a) => a.tag),
+    );
+    const animal = snapshot.herd.find((a) => a.tag === tag);
+    if (animal) void emergency.send(reason, q, { id: animal.id, tag: animal.tag });
+    else setAsking({ reason, message: q });
+  }
 
   async function send(question: string) {
     const q = question.trim();
     if (q.length < 2 || busy) return;
     setError(null);
-    const history = turns.slice(-10);
+    // La urgencia se atiende primero y aparte: no depende de que la IA conteste.
+    const reason = detectEmergency(q);
+    if (reason) {
+      const kept: Turn[] = [...turns, { role: "user", text: q }];
+      setTurns(kept);
+      setDraft("");
+      raise(reason, q, kept);
+      return;
+    }
+    emergency.clear();
+    const history = turns.slice(-10).map(({ role, text }) => ({ role, text }));
     const next = [...turns, { role: "user" as const, text: q }];
     setTurns(next);
     setDraft("");
     setBusy(true);
     try {
-      const signals = await farmSignals(farm?.latitude ?? null, farm?.longitude ?? null);
-      const r = await api.ask({ organizationId: orgId, question: q, history, ...signals });
-      const done = [...next, { role: "assistant" as const, text: r.answer }];
-      setTurns(done);
-      saveHistory(orgId, done);
+      // El clima y el suelo ayudan, pero no se espera por ellos más de unos segundos.
+      const signals = await Promise.race([
+        farmSignals(farm?.latitude ?? null, farm?.longitude ?? null),
+        new Promise<Pick<AssistantRequest, "weather" | "soil">>((r) =>
+          setTimeout(() => r({}), 4000),
+        ),
+      ]);
+      const r = await api.ask({
+        organizationId: orgId,
+        question: q,
+        history,
+        ...signals,
+        ...(ownAi ? { ownAi } : {}),
+      });
+      const done: Turn[] = [
+        ...next,
+        { role: "assistant", text: r.answer, ...(r.sources?.length ? { sources: r.sources } : {}) },
+      ];
       setRemaining(r.remaining);
+      // La IA también decide: si es una urgencia no responde, se avisa.
+      if (r.urgent) raise(r.urgent, q, next);
+      else {
+        setTurns(done);
+        saveHistory(orgId, done);
+      }
     } catch (e) {
       // La pregunta vuelve a la caja para reintentar sin escribirla de nuevo.
       setTurns(turns);
@@ -233,11 +297,15 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
   const clear = () => {
     setTurns([]);
     saveHistory(orgId, []);
+    emergency.clear();
+    setAsking(null);
     setError(null);
   };
 
   const off = enabled === false;
-  const canSend = online && !off && !busy && draft.trim().length >= 2;
+  // Una urgencia se puede enviar aunque la IA no esté activada.
+  const canSend =
+    online && !busy && draft.trim().length >= 2 && (!off || detectEmergency(draft) !== null);
 
   return (
     <dialog
@@ -256,7 +324,18 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
           >
             <X size={20} />
           </button>
-          <h2 id="asis-title">Asistente de la finca</h2>
+          <div className="asis-who">
+            <span className="asis-face">
+              <CowBot size={34} />
+            </span>
+            <div>
+              <h2 id="asis-title">Su super ganadero</h2>
+              <small>
+                {!online ? "Sin señal" : off ? "Sin activar" : "En línea"}
+                {farms.length > 1 ? ` · ${farms.length} fincas` : farm ? ` · ${farm.name}` : ""}
+              </small>
+            </div>
+          </div>
           {turns.length > 0 && (
             <button
               type="button"
@@ -277,13 +356,13 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
 
           {turns.length === 0 && !busy && (
             <div className="asis-empty">
-              <span className="asis-badge big" aria-hidden="true">
-                <Sparkles size={28} />
-              </span>
+              <CowBot size={120} />
               <p>
-                {farm
-                  ? `Pregunte lo que quiera sobre ${farm.name}.`
-                  : "Pregunte lo que quiera sobre su finca."}
+                {farms.length > 1
+                  ? `Pregunte lo que quiera sobre sus ${farms.length} fincas o sobre un animal por su arete.`
+                  : farm
+                    ? `Pregunte lo que quiera sobre ${farm.name} o sobre un animal por su arete.`
+                    : "Pregunte lo que quiera sobre su finca."}
               </p>
               <div className="asis-chips">
                 {SUGGESTIONS.map((s) => (
@@ -305,6 +384,21 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
             // biome-ignore lint/suspicious/noArrayIndexKey: la conversación solo crece al final
             <div key={i} className={t.role === "user" ? "asis-msg me" : "asis-msg ai"}>
               {t.role === "user" ? <p>{t.text}</p> : <Rich text={t.text} />}
+              {t.role === "assistant" && <AnswerVisuals answer={t.text} snapshot={snapshot} />}
+              {t.sources && t.sources.length > 0 && <Sources items={t.sources} />}
+              {t.role === "assistant" && i === turns.length - 1 && !busy && (
+                // Segundo nivel de la extensión: si la respuesta no basta, la consulta pasa al técnico.
+                <button
+                  type="button"
+                  className="asis-escalate"
+                  disabled={!online}
+                  onClick={() =>
+                    setEscalate({ question: turns[i - 1]?.text ?? "", aiAnswer: t.text })
+                  }
+                >
+                  ¿No le basta? Consultar al Secretario Técnico
+                </button>
+              )}
             </div>
           ))}
 
@@ -313,14 +407,39 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
               <span />
               <span />
               <span />
-              <small>Revisando su hato y el clima…</small>
+              <small>Revisando su hato, sus potreros y el clima…</small>
             </output>
+          )}
+
+          {asking && (
+            <AnimalAsk
+              reason={asking.reason}
+              {...snapshot}
+              onPick={(animal) => {
+                setAsking(null);
+                void emergency.send(
+                  asking.reason,
+                  asking.message,
+                  animal ? { id: animal.id, tag: animal.tag } : null,
+                );
+              }}
+            />
+          )}
+          {emergency.alert && (
+            <EmergencyCard
+              {...snapshot}
+              alert={emergency.alert}
+              onRetry={() => {
+                const a = emergency.alert;
+                if (a) void emergency.send(a.reason, a.message, a.animal);
+              }}
+            />
           )}
 
           {off && (
             <p className="banner banner-info">
-              El asistente todavía no está activado. El administrador del sistema debe configurar la
-              clave de la IA en el servidor.
+              El asistente todavía no está activado. El propietario puede ponerle su clave de Google
+              Gemini en Configuración, sección «Inteligencia artificial».
             </p>
           )}
           {!online && !off && (
@@ -345,9 +464,8 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
             value={draft}
             rows={1}
             maxLength={1500}
-            placeholder={off ? "Asistente no disponible" : "Escriba su pregunta…"}
+            placeholder={off ? "Asistente no disponible" : "Cuénteme o pregunte…"}
             aria-label="Su pregunta"
-            disabled={off}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -362,6 +480,13 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
         </form>
         {remaining !== null && remaining <= 10 && (
           <p className="asis-quota">Quedan {remaining} preguntas hoy para su ganadería.</p>
+        )}
+        {escalate && (
+          <EscalateDialog
+            question={escalate.question}
+            aiAnswer={escalate.aiAnswer}
+            onClose={() => setEscalate(null)}
+          />
         )}
       </div>
     </dialog>

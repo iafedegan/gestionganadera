@@ -19,13 +19,15 @@ import {
   PackagePlus,
   PlusCircle,
   Search,
+  ShoppingCart,
   SlidersHorizontal,
   Sprout,
   Wheat,
   X,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { Segmented, useFarms } from "./animals";
+import { StoreDialog } from "./Ecosistema";
+import { Segmented, useActiveFarm, useFarms } from "./animals";
 import { Kpi, PageHead } from "./components";
 import {
   STOCK_STATUS_LABEL,
@@ -67,7 +69,9 @@ export function SuppliesScreen() {
   const farms = useFarms();
   const wide = useMedia("(min-width: 1440px)");
   const [overview, setOverview] = useState<SupplyOverview[] | null>(null);
-  const [farmId, setFarmId] = useState("");
+  const active = useActiveFarm();
+  const [farmId, setFarmId] = useState(active);
+  useEffect(() => setFarmId(active), [active]);
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -496,6 +500,7 @@ function SupplyDetail(props: {
 }) {
   const { orgId, dataVersion } = useApp();
   const [rows, setRows] = useState<StockRow[]>([]);
+  const [buying, setBuying] = useState(false);
   const swipe = useSwipeDismiss<HTMLElement>(() => props.onClose?.());
   const s = props.supply;
 
@@ -549,6 +554,14 @@ function SupplyDetail(props: {
         Existencia{s.pending !== 0 ? " incluyendo registros sin enviar" : ""}
         {s.minStock > 0 ? ` · mínimo ${qtyText(s.minStock, s.unit)}` : ""}
       </p>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm eco-buy"
+        onClick={() => setBuying(true)}
+      >
+        <ShoppingCart size={16} aria-hidden="true" /> Comprar en TvGan
+      </button>
+      {buying && <StoreDialog term={s.name} onClose={() => setBuying(false)} />}
       {props.canMove && (
         <div className="detail-actions">
           <button

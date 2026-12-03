@@ -30,7 +30,7 @@ export interface DemoFarmSpec {
 export interface DemoTeamMember {
   email: string;
   displayName: string;
-  role: "admin_entidad" | "operario" | "tecnico";
+  role: "admin_entidad" | "operario" | "tecnico" | "veterinario";
   /** Índice de la finca a la que queda limitado; null = todas. */
   farm: number | null;
 }
@@ -51,6 +51,11 @@ export interface DemoSpec {
   milkDays: number;
   supplies: boolean;
   map: boolean;
+  /**
+   * Todos los módulos llenos: asistencia técnica, comunidad, bodega en todas las fincas, linderos,
+   * potreros y revisión de bosque (ver `demoRich.ts`).
+   */
+  rich?: boolean;
   team: DemoTeamMember[];
   pendingInvitation: boolean;
   profile: FarmProfileInput | null;
@@ -291,6 +296,7 @@ export const DEMO_SPECS: DemoSpec[] = [
     milkDays: 14,
     supplies: true,
     map: false,
+    rich: true,
     team: [
       {
         email: `demo-grande-admin@${DOMAIN}`,
@@ -307,7 +313,7 @@ export const DEMO_SPECS: DemoSpec[] = [
       {
         email: `demo-grande-vet@${DOMAIN}`,
         displayName: "Dra. Camila Torres (veterinaria)",
-        role: "tecnico",
+        role: "veterinario",
         farm: null,
       },
     ],
@@ -425,7 +431,7 @@ export const DEMO_SPECS: DemoSpec[] = [
       {
         email: `demo-completo-vet@${DOMAIN}`,
         displayName: "Dr. Julián Mora (veterinario)",
-        role: "tecnico",
+        role: "veterinario",
         farm: null,
       },
     ],
@@ -615,7 +621,7 @@ export function buildHerd(spec: DemoSpec, today: string, seed = 7) {
     };
 
     const vet =
-      spec.team.find((t) => t.role === "tecnico")?.displayName.replace(/ \(.*\)$/, "") ??
+      spec.team.find((t) => t.role === "veterinario")?.displayName.replace(/ \(.*\)$/, "") ??
       "Veterinario de la finca";
     const staff = "Operario de la finca";
     const mine = animals.filter((x) => x.farm === farm);
@@ -1184,3 +1190,117 @@ export function buildHerd(spec: DemoSpec, today: string, seed = 7) {
 
   return { animals, events };
 }
+
+/**
+ * Personal del gremio de muestra: un Secretario Técnico Ganadero que atiende el segundo nivel de la
+ * extensión para las ganaderías de muestra de su región que autorizaron compartir su expediente.
+ */
+export interface DemoStaffSpec {
+  key: string;
+  label: string;
+  description: string;
+  email: string;
+  displayName: string;
+  tecnigan: string;
+  departments: string[];
+}
+
+export const DEMO_STAFF: DemoStaffSpec[] = [
+  {
+    key: "secretario",
+    label: "Secretario Técnico (TECNIG@N Córdoba)",
+    description:
+      "Segundo nivel de la extensión: consultas, recomendaciones y verificación en finca de las ganaderías de Córdoba.",
+    email: "demo-secretario@demo.ganaderia.local",
+    displayName: "Secretaría Técnica Córdoba (muestra)",
+    tecnigan: "TECNIG@N de Córdoba",
+    departments: ["Córdoba"],
+  },
+];
+
+export const demoStaffSpec = (key: string) => DEMO_STAFF.find((s) => s.key === key);
+
+/**
+ * Perfiles por rol: personas del equipo de la ganadería de muestra «Con todos los datos», para ver
+ * las pantallas y permisos de cada nivel.
+ */
+export interface DemoRoleSpec {
+  key: string;
+  label: string;
+  description: string;
+  email: string;
+  displayName: string;
+  role: "admin_entidad" | "mayordomo" | "operario" | "veterinario" | "tecnico";
+}
+
+const roleSpec = (
+  key: string,
+  role: DemoRoleSpec["role"],
+  label: string,
+  displayName: string,
+  description: string,
+): DemoRoleSpec => ({
+  key,
+  role,
+  label,
+  displayName,
+  description,
+  email: `demo-rol-${key.replace("rol_", "")}@${DOMAIN}`,
+});
+
+export const DEMO_ROLES: DemoRoleSpec[] = [
+  roleSpec(
+    "rol_admin",
+    "admin_entidad",
+    "Administrador de la finca",
+    "Andrés Admin (muestra)",
+    "Dirige la finca por el dueño: equipo, compras, ventas y costos.",
+  ),
+  roleSpec(
+    "rol_mayordomo",
+    "mayordomo",
+    "Mayordomo (jefe de finca)",
+    "Manuel Mayordomo (muestra)",
+    "Dirige el trabajo diario: hato, ordeño, potreros y bodega. No ve costos.",
+  ),
+  roleSpec(
+    "rol_veterinario",
+    "veterinario",
+    "Veterinario",
+    "Valeria Veterinaria (muestra)",
+    "Historia clínica, reproducción y tratamientos. Recibe las urgencias.",
+  ),
+  roleSpec(
+    "rol_operario",
+    "operario",
+    "Operario o vaquero",
+    "Óscar Operario (muestra)",
+    "Ordeñador o vaquero: anota ordeños, pesajes y novedades del día.",
+  ),
+  roleSpec(
+    "rol_tecnico",
+    "tecnico",
+    "Asesor técnico",
+    "Tatiana Asesora (muestra)",
+    "Zootecnista o agrónomo: potreros, indicadores, trazabilidad y visitas.",
+  ),
+];
+
+/**
+ * La veterinaria de «Ganadero grande». Las urgencias de esa ganadería le llegan solo a ella,
+ * así que también necesita su ingreso de muestra para confirmarlas y chatear.
+ */
+export const DEMO_VETS: (DemoRoleSpec & { org: string })[] = [
+  {
+    key: "vet_grande",
+    org: "grande",
+    role: "veterinario",
+    label: "Dra. Camila Torres",
+    displayName: "Dra. Camila Torres (veterinaria)",
+    description: "Recibe las urgencias de «Ganadero grande» y chatea con quien avisa.",
+    email: `demo-grande-vet@${DOMAIN}`,
+  },
+];
+
+export const demoRoleSpec = (key: string) => DEMO_ROLES.find((s) => s.key === key);
+export const demoVetSpec = (key: string) => DEMO_VETS.find((s) => s.key === key);

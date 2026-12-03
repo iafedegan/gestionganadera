@@ -1,59 +1,76 @@
 import type { AnimalRegisterPayload, DemoUserDto, Species } from "@ganaderia/contracts";
-import { ROLE_LABEL, can, diagnose, isDryOffDue, isWeaningDue } from "@ganaderia/domain";
+import { ROLE_LABEL, can, isDryOffDue, isWeaningDue } from "@ganaderia/domain";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Baby,
   Bell,
   Building2,
-  CalendarDays,
   CheckCircle2,
   ChevronDown,
   Circle,
-  ClipboardCheck,
-  Clock,
   CloudOff,
-  Database,
   Download,
   Eye,
   EyeOff,
   KeyRound,
-  Lightbulb,
   Lock,
   LogOut,
   Mail,
   Menu,
-  Package,
+  MessagesSquare,
+  NotebookPen,
   PawPrint,
-  PlusCircle,
   RefreshCw,
   Share,
   SquarePlus,
-  Stethoscope,
-  Users,
   Wifi,
   WifiOff,
   X,
 } from "lucide-react";
-import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { AssistantCard } from "./Assistant";
+import {
+  type CSSProperties,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
+import { AlertsSheet, useAlerts } from "./Alerts";
+import { ask } from "./Ask";
+import { AssistantDialog } from "./Assistant";
+import { Avatar, AvatarPicker, useMyAvatar } from "./Avatar";
+import { ChatRows, ChatsDialog, useChatCenter } from "./Chats";
+import { CowBot } from "./CowBot";
+import { NotifyPrompt } from "./Emergency";
 import { FarmIntel } from "./FarmIntel";
+import { FarmChip } from "./FarmPicker";
+import { type DashState, HomeStory } from "./HomeStory";
+import { MyOrgs } from "./MyOrgs";
 import { type PendingInvite, RegisterForm } from "./Onboarding";
 import { Pasture } from "./Pasture";
-import { DiagnosisView, ProfileWizard, useFarmProfile } from "./Profile";
-import { RegisterDialog, useFarms } from "./animals";
+import { ProfileWizard, useFarmProfile } from "./Profile";
+import { QuickSheet, quickFor } from "./QuickAdd";
+import { RegisterDialog, useActiveFarm, useFarms } from "./animals";
 import { art } from "./art";
-import { CardHead, CountUp, PageHead, Tile } from "./components";
+import { CardHead, PageHead } from "./components";
 import { MOV_SEED, type Mov } from "./herd";
-import { moneyM, useStore } from "./kit";
+import { useStore } from "./kit";
 import { CODE_LABEL, KIND_LABEL, fecha, fechaHora, num, todayLocal } from "./labels";
 import { ApiError, api } from "./lib/api";
+import { alertKey, chatKey, dismiss, useDismissed } from "./lib/dismissed";
 import { type HomeStats, homeStats } from "./lib/homeStats";
 import { type OutboxItem, localdb } from "./lib/localdb";
-import { isDemoOrg } from "./lib/scope";
 import { lastEmail } from "./lib/session";
-import { type ModuleDef, type ModuleKey, canSeeModule, moduleByKey, modulesFor } from "./modules";
+import {
+  GROUP_LABEL,
+  type ModuleDef,
+  type ModuleKey,
+  ROLE_TABS,
+  canSeeModule,
+  moduleByKey,
+  modulesFor,
+} from "./modules";
 import {
   haptic,
   isStandalone,
@@ -165,8 +182,11 @@ export function Login() {
       <section className="login-hero">
         <div className="hero-glow" aria-hidden="true" />
         <div className="login-hero-top">
-          <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-name">Gestión Ganadera</span>
+          <img
+            className="brand-logo"
+            src={`${import.meta.env.BASE_URL}logo.png`}
+            alt="GanSmart, inteligencia y control"
+          />
         </div>
         <div className="login-hero-body">
           <span className="hero-badge">
@@ -261,7 +281,7 @@ export function Login() {
             noValidate={false}
           >
             <header className="lc-head">
-              <p className="kicker">Sistema Integral de Gestión Ganadera</p>
+              <p className="kicker">Inteligencia y control</p>
               <h1 id="login-title">Ingrese a su finca</h1>
               <p className="lc-sub">Use el correo y la contraseña de su cuenta.</p>
               {invite && (
@@ -352,8 +372,11 @@ export function Login() {
                 <h2>Probar sin contraseña</h2>
                 <p>Elija una cuenta de muestra: los datos son de ejemplo.</p>
                 <ul>
-                  {demos.map((d) => (
+                  {demos.map((d, i) => (
                     <li key={d.key}>
+                      {d.group && d.group !== demos[i - 1]?.group && (
+                        <h3 className="lc-demo-group">{d.group}</h3>
+                      )}
                       <button
                         type="button"
                         className="lc-demo-btn"
@@ -396,6 +419,31 @@ export function Login() {
 
 /* ───────────── Estructura ───────────── */
 
+/** Color y una frase corta de cada módulo en el menú del celular (mismo estilo de «Anotar»). */
+const MOD_LOOK: Partial<Record<ModuleKey, [string, string]>> = {
+  inicio: ["verde", "Cómo va hoy"],
+  proyeccion: ["azul", "Lo que viene"],
+  animales: ["verde", "Su hato"],
+  expediente: ["ambar", "La finca"],
+  trazabilidad: ["verde", "Bosque"],
+  produccion: ["azul", "Leche y peso"],
+  reproduccion: ["ambar", "Crías"],
+  sanidad: ["rojo", "Vacunas"],
+  pasturas: ["verde", "Potreros"],
+  economia: ["violeta", "La plata"],
+  asistencia: ["azul", "Su técnico"],
+  configuracion: ["gris", "Fincas"],
+  noticias: ["azul", "Del sector"],
+  capacitacion: ["violeta", "Aprender"],
+  tienda: ["ambar", "Comprar"],
+  comunidad: ["rojo", "Preguntar"],
+  compras: ["ambar", "Insumos"],
+  ventas: ["violeta", "Entregas"],
+  personal: ["azul", "Equipo"],
+  activos: ["gris", "Equipos"],
+  contabilidad: ["violeta", "Facturas"],
+};
+
 function NavList(props: {
   active: ModuleKey;
   onPick(m: ModuleKey): void;
@@ -404,15 +452,52 @@ function NavList(props: {
 }) {
   const { role } = useApp();
   const list = modulesFor(role).filter((m) => !props.locked || SETUP_MODULES.includes(m.key));
+  // En celular el menú es una cuadrícula de íconos por grupos: se encuentra todo de un vistazo.
+  if (props.variant === "sheet") {
+    const groups: { title: string; items: ModuleDef[] }[] = [
+      { title: "Mi finca", items: list.filter((m) => !m.group) },
+      { title: GROUP_LABEL.ecosistema, items: list.filter((m) => m.group === "ecosistema") },
+      { title: "Mi empresa", items: list.filter((m) => m.group === "erp") },
+    ].filter((g) => g.items.length > 0);
+    return (
+      <div className="mod-grid">
+        {groups.map((g) => (
+          <section key={g.title} aria-label={g.title}>
+            <h3 className="mod-group">{g.title}</h3>
+            {/* Cuatro módulos van en una sola fila: ninguno queda suelto. */}
+            <ul className={g.items.length === 4 ? "cols-4" : undefined}>
+              {g.items.map((m) => (
+                <li key={m.key}>
+                  <button
+                    type="button"
+                    className={`mod-tile mt-${MOD_LOOK[m.key]?.[0] ?? "verde"}${m.key === props.active ? " active" : ""}`}
+                    aria-current={m.key === props.active ? "page" : undefined}
+                    onClick={() => props.onPick(m.key)}
+                  >
+                    <span className="mod-icon">
+                      <ModIcon k={m.key} size={24} />
+                    </span>
+                    <span className="mod-label">{m.short}</span>
+                    <span className="mod-hint">{MOD_LOOK[m.key]?.[1]}</span>
+                    {m.phase && !PROTO[m.key] && <small>Pronto</small>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    );
+  }
   return (
-    <ul className={props.variant === "sheet" ? "nav-list nav-sheet" : "nav-list"}>
+    <ul className="nav-list">
       {list.map((m, i) => (
         <li
           key={m.key}
           className={m.group && list[i - 1]?.group !== m.group ? "nav-first-erp" : undefined}
         >
           {m.group && list[i - 1]?.group !== m.group && (
-            <p className="nav-group">Gestión empresarial · ERP</p>
+            <p className="nav-group">{GROUP_LABEL[m.group]}</p>
           )}
           <button
             type="button"
@@ -430,7 +515,14 @@ function NavList(props: {
   );
 }
 
-const BOTTOM: ModuleKey[] = ["inicio", "animales", "produccion", "reproduccion"];
+const DEFAULT_TABS: ModuleKey[] = ["inicio", "animales", "produccion", "reproduccion"];
+
+/** Toque en la barra inferior: vibra y suelta el foco para no dejar el recuadro marcado.
+    Con teclado (detail 0) el foco se conserva. */
+function tapped(e: MouseEvent<HTMLButtonElement>) {
+  haptic(8);
+  if (e.detail > 0) e.currentTarget.blur();
+}
 
 export function Shell(props: {
   module: ModuleKey;
@@ -442,6 +534,7 @@ export function Shell(props: {
   children: ReactNode;
 }) {
   const {
+    orgId,
     session,
     role,
     online,
@@ -461,6 +554,9 @@ export function Shell(props: {
   const scrolled = useScrolled();
   const ptr = usePullToRefresh(() => syncNow().then(() => undefined), mobile);
   const moreSwipe = useSwipeDismiss<HTMLElement>(() => setMore(false));
+  const [quickOpen, setQuickOpen] = useState(false);
+  const myPhoto = useMyAvatar();
+  const [asking, setAsking] = useState(false);
 
   // El menú "Más" solo existe en celular: si la ventana se ensancha, se cierra.
   useEffect(() => {
@@ -471,18 +567,58 @@ export function Shell(props: {
   }, []);
   const pendientes = counts.pendiente;
   const revisar = counts.rechazado + counts.conflicto;
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const shellAlerts = useAlerts(
+    () => {
+      setAlertsOpen(false);
+      props.onSyncOpen(true);
+    },
+    (m) => {
+      setAlertsOpen(false);
+      props.onModule(m);
+    },
+  );
+  const chats = useChatCenter();
+  const [chatsOpen, setChatsOpen] = useState(false);
+  const dismissed = useDismissed();
+  const news = chats.rows.filter(
+    (r) => (r.unread > 0 || r.pending.length > 0) && !dismissed.has(chatKey(r)),
+  );
+  const unseen = shellAlerts.filter((a) => !dismissed.has(alertKey(orgId, a))).length + news.length;
   const org = session?.memberships[0]?.organizationName ?? "";
   const name = session?.displayName ?? "";
 
   async function exit() {
     if (pendientes > 0 || revisar > 0) {
-      const ok = window.confirm(
-        `Hay ${pendientes + revisar} registros sin confirmar en el servidor. Se conservan cifrados en este dispositivo y se enviarán al volver a ingresar con conexión. ¿Cerrar sesión?`,
-      );
+      const ok = await ask({
+        title: "¿Cerrar sesión?",
+        message: `Hay ${pendientes + revisar} registros sin confirmar en el servidor. Se conservan cifrados en este dispositivo y se enviarán al volver a ingresar con conexión.`,
+        confirm: "Cerrar sesión",
+      });
       if (!ok) return;
     }
     await logout();
   }
+
+  const tabs = ((role && ROLE_TABS[role]) || DEFAULT_TABS).filter(
+    (k) => !props.locked || SETUP_MODULES.includes(k),
+  );
+  const quick = props.locked ? [] : quickFor(role);
+  const tabButton = (k: ModuleKey) => (
+    <button
+      key={k}
+      type="button"
+      className={k === props.module ? "tab active" : "tab"}
+      aria-current={k === props.module ? "page" : undefined}
+      onClick={(e) => {
+        tapped(e);
+        pick(k);
+      }}
+    >
+      <ModIcon k={k} size={22} />
+      <span>{moduleByKey(k).short}</span>
+    </button>
+  );
 
   function pick(m: ModuleKey) {
     props.onModule(m);
@@ -522,11 +658,12 @@ export function Shell(props: {
           <div className="topbar-left">
             <span className="brand-mark brand-sm hide-mobile" aria-hidden="true" />
             <span className="brand-line hide-mobile">
-              <strong>Sistema Integral de Gestión Ganadera</strong>
+              <strong>GanSmart</strong>
               <span className="vbar" />
               <span>{org}</span>
             </span>
             <span className="brand-mark brand-mini only-mobile" aria-hidden="true" />
+            <FarmChip />
             <div className="topbar-title">
               <strong>{moduleByKey(props.module).label}</strong>
               <span>{org}</span>
@@ -543,22 +680,43 @@ export function Shell(props: {
             </output>
             <button
               type="button"
+              className="icon-btn top-chats"
+              aria-label={`Chats${chats.unread > 0 ? `, ${chats.unread}` : ""}`}
+              aria-haspopup="dialog"
+              onClick={() => setChatsOpen(true)}
+            >
+              <MessagesSquare size={20} />
+              {chats.unread > 0 && <span className="dot">{chats.unread}</span>}
+            </button>
+            <button
+              type="button"
               className="icon-btn"
-              aria-label={`Sincronización${pendientes + revisar > 0 ? `, ${pendientes + revisar} pendientes` : ""}`}
-              onClick={() => props.onSyncOpen(true)}
+              aria-label={`Alertas${unseen > 0 ? `, ${unseen}` : ""}`}
+              aria-haspopup="dialog"
+              onClick={() => setAlertsOpen(true)}
             >
               <Bell size={20} />
-              {pendientes + revisar > 0 && <span className="dot">{pendientes + revisar}</span>}
+              {unseen > 0 && <span className="dot">{unseen}</span>}
             </button>
             <div className="user-wrap">
               {mobile ? (
-                // En el celular el avatar solo identifica la cuenta: módulos y salida están en «Más».
-                <span className="user" title={name}>
-                  <span className="avatar" aria-hidden="true">
-                    {initials(name)}
+                // En el celular el avatar abre el menú: todos los módulos, la cuenta y la salida.
+                <button
+                  type="button"
+                  className="user user-more"
+                  aria-label={`Menú y cuenta de ${name}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={more}
+                  onClick={(e) => {
+                    tapped(e);
+                    setMore(true);
+                  }}
+                >
+                  <Avatar initials={initials(name)} src={myPhoto} />
+                  <span className="um-badge" aria-hidden="true">
+                    <Menu size={11} strokeWidth={3} />
                   </span>
-                  <span className="sr-only">{name}</span>
-                </span>
+                </button>
               ) : (
                 <button
                   type="button"
@@ -567,9 +725,7 @@ export function Shell(props: {
                   aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((v) => !v)}
                 >
-                  <span className="avatar" aria-hidden="true">
-                    {initials(name)}
-                  </span>
+                  <Avatar initials={initials(name)} src={myPhoto} />
                   <span className="user-text">
                     <strong>{name}</strong>
                     {role && <small>{ROLE_LABEL[role]}</small>}
@@ -591,7 +747,9 @@ export function Shell(props: {
                       <strong>{name}</strong>
                       {role && <small>{ROLE_LABEL[role]}</small>}
                       <small>{org}</small>
+                      <AvatarPicker initials={initials(name)} />
                     </div>
+                    <MyOrgs onDone={() => setMenuOpen(false)} />
                     <button
                       type="button"
                       className="um-item"
@@ -658,27 +816,57 @@ export function Shell(props: {
         </footer>
       </div>
 
-      <nav className="bottom-nav" aria-label="Módulos">
-        {BOTTOM.filter((k) => !props.locked || SETUP_MODULES.includes(k)).map((k) => (
+      <nav className={props.locked ? "bottom-nav" : "bottom-nav has-cow"} aria-label="Módulos">
+        {tabs.slice(0, props.locked ? 4 : 2).map(tabButton)}
+        {!props.locked && (
           <button
-            key={k}
             type="button"
-            className={k === props.module ? "tab active" : "tab"}
-            aria-current={k === props.module ? "page" : undefined}
-            onClick={() => {
-              haptic(8);
-              pick(k);
+            className="tab tab-cow"
+            aria-haspopup="dialog"
+            onClick={(e) => {
+              tapped(e);
+              setChatsOpen(true);
             }}
           >
-            <ModIcon k={k} size={22} />
-            <span>{moduleByKey(k).short}</span>
+            <span className="tc-ring">
+              <CowBot size={50} />
+            </span>
+            {chats.unread > 0 && <i className="tc-badge">{chats.unread}</i>}
+            <span>Chats</span>
           </button>
-        ))}
-        <button type="button" className="tab" onClick={() => setMore(true)}>
-          <Menu size={22} aria-hidden="true" />
-          <span>Más</span>
-        </button>
+        )}
+        {!props.locked && tabs.slice(2, quick.length > 0 ? 3 : 4).map(tabButton)}
+        {quick.length > 0 && (
+          <button
+            type="button"
+            className="tab tab-note"
+            aria-haspopup="dialog"
+            onClick={(e) => {
+              tapped(e);
+              setQuickOpen(true);
+            }}
+          >
+            <NotebookPen size={22} aria-hidden="true" />
+            <span>Anotar</span>
+          </button>
+        )}
       </nav>
+      {chatsOpen && (
+        <ChatsDialog
+          rows={chats.rows}
+          onOpen={chats.open}
+          onAssistant={() => setAsking(true)}
+          onDelete={chats.remove}
+          onClose={() => setChatsOpen(false)}
+        />
+      )}
+      {/* Se abren encima de la lista; al cerrarlos se vuelve a ella. */}
+      {chats.node}
+      {asking && <AssistantDialog initial={null} onClose={() => setAsking(false)} />}
+
+      {quickOpen && (
+        <QuickSheet items={quick} onModule={pick} onClose={() => setQuickOpen(false)} />
+      )}
 
       {more && (
         <>
@@ -708,14 +896,13 @@ export function Shell(props: {
               </button>
             </div>
             <div className="account">
-              <span className="avatar" aria-hidden="true">
-                {initials(name)}
-              </span>
+              <AvatarPicker initials={initials(name)} />
               <span className="user-text">
                 <strong>{name}</strong>
                 {role && <small>{ROLE_LABEL[role]}</small>}
               </span>
             </div>
+            <MyOrgs onDone={() => setMore(false)} />
             <NavList
               active={props.module}
               onPick={pick}
@@ -770,6 +957,27 @@ export function Shell(props: {
       </div>
 
       {props.syncOpen && <SyncDrawer onClose={() => props.onSyncOpen(false)} />}
+      {alertsOpen && (
+        <AlertsSheet
+          alerts={shellAlerts}
+          onClose={() => setAlertsOpen(false)}
+          onClearAll={() => dismiss(...news.map(chatKey))}
+        >
+          {news.length > 0 ? (
+            <>
+              <NotifyPrompt />
+              <ChatRows
+                rows={news}
+                onDismiss={(r) => dismiss(chatKey(r))}
+                onOpen={(r) => {
+                  setAlertsOpen(false);
+                  chats.open(r);
+                }}
+              />
+            </>
+          ) : null}
+        </AlertsSheet>
+      )}
     </div>
   );
 }
@@ -784,7 +992,6 @@ const longDate = new Intl.DateTimeFormat("es-CO", {
   weekday: "long",
   day: "numeric",
   month: "long",
-  year: "numeric",
 });
 
 export function Home({
@@ -797,19 +1004,17 @@ export function Home({
   /** Configuración mínima pendiente: Inicio muestra solo los pasos para completarla. */
   setup: SetupState | null;
 }) {
-  const { orgId, counts, dataVersion, lastSync, online, role, session, syncNow, syncing } =
-    useApp();
+  const { orgId, dataVersion, role, session } = useApp();
   const farms = useFarms();
-  const [weaning, setWeaning] = useState(0);
-  const [dryOff, setDryOff] = useState(0);
+  const active = useActiveFarm();
   const [inv, setInv] = useState<{ total: number; bovino: number; bufalino: number } | null>(null);
-  const [stock, setStock] = useState({ low: 0, soon: 0, expired: 0 });
   const [stats, setStats] = useState<HomeStats | null>(null);
   const [movs] = useStore<Mov>("movs-eco", MOV_SEED);
   const farmProfile = useFarmProfile();
   const [profileOpen, setProfileOpen] = useState<"edit" | "view" | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [weatherState, setWeatherState] = useState<DashState>("none");
   const savedProfile = farmProfile.dto?.profile ?? null;
-  const canProfile = Boolean(role && can(role, "farm.write"));
   const profileDialog = profileOpen && (
     <ProfileWizard
       initial={savedProfile}
@@ -821,149 +1026,29 @@ export function Home({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: dataVersion fuerza la relectura
   useEffect(() => {
-    void localdb.counts(orgId).then(setInv);
-    void localdb.calves(orgId).then((list) => {
-      const today = todayLocal();
-      setWeaning(
-        list.filter((c) => {
-          const months = farms.find((f) => f.id === c.farmId)?.speciesSettings[c.species as Species]
-            ?.weaningMonths;
-          return months !== undefined && isWeaningDue(c.birthDate, months, today);
-        }).length,
-      );
-    });
+    const inScope = <T extends { farmId: string }>(list: T[]) =>
+      active ? list.filter((x) => x.farmId === active) : list;
+    if (!active) void localdb.counts(orgId).then(setInv);
     void Promise.all([localdb.herdAnimals(orgId), localdb.listAnimalEvents(orgId)]).then(
-      ([herd, events]) => {
-        const today = todayLocal();
-        setStats(homeStats(herd, events, today));
-        setDryOff(
-          herd.filter((a) => {
-            const days = farms.find((f) => f.id === a.farmId)?.speciesSettings[a.species as Species]
-              ?.dryOffDays;
-            return (
-              days !== undefined &&
-              isDryOffDue(
-                events.filter((e) => e.animalId === a.id),
-                days,
-                today,
-              )
-            );
-          }).length,
-        );
+      ([allHerd, allEvents]) => {
+        const herd = inScope(allHerd);
+        if (active)
+          setInv({
+            total: herd.length,
+            bovino: herd.filter((a) => a.species === "bovino").length,
+            bufalino: herd.filter((a) => a.species === "bufalino").length,
+          });
+        setStats(homeStats(herd, inScope(allEvents), todayLocal()));
       },
     );
-    void localdb.supplyOverview({ orgId }).then((list) => {
-      const c = { low: 0, soon: 0, expired: 0 };
-      for (const s of list) {
-        const st = statusOf(s);
-        if (st === "bajo_minimo" || (st === "sin_existencia" && s.minStock > 0)) c.low++;
-        else if (st === "vence_pronto") c.soon++;
-        else if (st === "vencido") c.expired++;
-      }
-      setStock(c);
-    });
-  }, [orgId, dataVersion, farms]);
+  }, [orgId, dataVersion, active]);
 
-  const demo = isDemoOrg(session?.memberships[0]?.organizationName);
-  const revisar = counts.rechazado + counts.conflicto;
-  const lease = session ? new Date(session.offlineLeaseUntil) : null;
-  const leaseHours = lease ? (lease.getTime() - Date.now()) / 3_600_000 : 0;
-  const pctBov = inv && inv.total > 0 ? Math.round((inv.bovino / inv.total) * 100) : 0;
-
-  const alerts: {
-    tone: "error" | "warn" | "info";
-    icon: ReactNode;
-    title: string;
-    text: string;
-    go?: () => void;
-  }[] = [];
-  if (revisar > 0) {
-    alerts.push({
-      tone: "error",
-      icon: <AlertTriangle size={22} />,
-      title: `${revisar} registro(s) no se pudieron confirmar`,
-      text: "Fueron rechazados o chocan con un dato ya confirmado. Corríjalos para que se envíen.",
-      go: onOpenSync,
-    });
-  }
-  if (role && can(role, "farm.write") && farms.length === 0 && online) {
-    alerts.push({
-      tone: "info",
-      icon: <Building2 size={22} />,
-      title: "Registre su finca para empezar",
-      text: "Con sus datos y áreas ya puede cargar animales y calcular la carga.",
-      go: () => onModule("configuracion"),
-    });
-  }
-  if (weaning > 0) {
-    alerts.push({
-      tone: "info",
-      icon: <Baby size={22} />,
-      title: `${weaning} cría(s) en edad de destete`,
-      text: "Según la edad de destete definida para la finca. Revíselas en Animales.",
-      go: () => onModule("animales"),
-    });
-  }
-  if (dryOff > 0) {
-    alerts.push({
-      tone: "info",
-      icon: <Baby size={22} />,
-      title: `${dryOff} hembra(s) para secar`,
-      text: "Llegaron a los días de lactancia definidos para la finca. Regístrelo en Reproducción.",
-      go: () => onModule("reproduccion"),
-    });
-  }
-  if (stock.expired > 0) {
-    alerts.push({
-      tone: "error",
-      icon: <AlertTriangle size={22} />,
-      title: `${stock.expired} insumo(s) con lotes vencidos en bodega`,
-      text: "No se pueden consumir. Revíselos en Compras e insumos.",
-      go: () => onModule("compras"),
-    });
-  }
-  if (stock.soon > 0) {
-    alerts.push({
-      tone: "warn",
-      icon: <Clock size={22} />,
-      title: `${stock.soon} insumo(s) vencen en los próximos 30 días`,
-      text: "Use primero los lotes que vencen antes: el sistema los descuenta así.",
-      go: () => onModule("compras"),
-    });
-  }
-  if (stock.low > 0) {
-    alerts.push({
-      tone: "info",
-      icon: <Package size={22} />,
-      title: `${stock.low} insumo(s) por debajo del mínimo`,
-      text: "Conviene reponerlos antes de que falten.",
-      go: () => onModule("compras"),
-    });
-  }
-  if (counts.pendiente > 0) {
-    alerts.push({
-      tone: "info",
-      icon: <Clock size={22} />,
-      title: `${counts.pendiente} registro(s) esperan ser enviados`,
-      text: online
-        ? "Se envían al sincronizar."
-        : "Están guardados en este dispositivo y se enviarán al recuperar la conexión.",
-      go: onOpenSync,
-    });
-  }
-  if (lease && leaseHours > 0 && leaseHours < 24) {
-    alerts.push({
-      tone: "warn",
-      icon: <KeyRound size={22} />,
-      title: "El permiso para trabajar sin conexión vence pronto",
-      text: `Conéctese antes del ${fechaHora(lease.toISOString())} para renovarlo.`,
-    });
-  }
-
+  const alerts = useAlerts(onOpenSync, onModule);
   const first = (session?.displayName ?? "").trim().split(/\s+/)[0] ?? "";
   const dateText = longDate.format(new Date());
-  const farmText =
-    farms.length === 1
+  const farmText = active
+    ? ` · ${farms.find((f) => f.id === active)?.name ?? ""}`
+    : farms.length === 1
       ? ` · ${farms[0]?.name}`
       : farms.length > 1
         ? ` · ${farms.length} fincas`
@@ -973,28 +1058,6 @@ export function Home({
   const month = todayLocal().slice(0, 7);
   const monthMovs = movs.filter((m) => m.fecha.startsWith(month));
   const balance = monthMovs.reduce((t, m) => t + (m.tipo === "Ingreso" ? m.valor : -m.valor), 0);
-  const emptyHerd = inv !== null && inv.total === 0;
-  const urgent = alerts.filter((a) => a.tone !== "info").length;
-
-  const shortcuts: { key: ModuleKey; label: string; show: boolean; icon?: ReactNode }[] = [
-    {
-      key: "animales",
-      label: canAnimals ? "Nuevo animal" : "Ver el hato",
-      show: true,
-      icon: canAnimals ? <PlusCircle size={22} aria-hidden="true" /> : undefined,
-    },
-    {
-      key: "produccion",
-      label: "Ordeño y peso",
-      show: canEvents && canSeeModule("produccion", role),
-    },
-    {
-      key: "reproduccion",
-      label: "Reproducción",
-      show: canEvents && canSeeModule("reproduccion", role),
-    },
-    { key: "sanidad", label: "Sanidad", show: canEvents && canSeeModule("sanidad", role) },
-  ];
 
   if (setup) {
     const done = setup.steps.filter((x) => x.done).length;
@@ -1081,378 +1144,25 @@ export function Home({
   }
 
   return (
-    <section className="page page-home">
-      <PageHead
+    <>
+      <HomeStory
         kicker={first ? `${greeting()}, ${first}` : greeting()}
-        title={
-          emptyHerd
-            ? "Empecemos con su finca"
-            : urgent > 0
-              ? `Hoy hay ${urgent} ${urgent === 1 ? "asunto" : "asuntos"} por atender`
-              : "¿Qué requiere atención hoy?"
-        }
-        lead={`${dateText.charAt(0).toUpperCase()}${dateText.slice(1)}${farmText}`}
+        dateText={`${dateText.charAt(0).toUpperCase()}${dateText.slice(1)}${farmText}`}
+        inv={inv}
+        stats={stats}
+        money={canSeeModule("economia", role) ? { count: monthMovs.length, balance } : null}
+        alerts={alerts}
+        onModule={onModule}
+        weather={<FarmIntel tile onState={setWeatherState} />}
+        weatherState={weatherState}
+        onAsk={() => setAsking(true)}
+        {...(canSeeModule("proyeccion", role)
+          ? { onProjection: () => onModule("proyeccion") }
+          : {})}
       />
-
-      <nav className="shortcuts" aria-label="Accesos rápidos">
-        {shortcuts
-          .filter((x) => x.show)
-          .map((x, i) => (
-            <button
-              key={x.key}
-              type="button"
-              className={i === 0 ? "shortcut sc-main" : "shortcut"}
-              onClick={() => onModule(x.key)}
-            >
-              <span className="sc-icon">{x.icon ?? <ModIcon k={x.key} size={22} />}</span>
-              <span>{x.label}</span>
-            </button>
-          ))}
-        <button
-          type="button"
-          className={counts.pendiente > 0 ? "shortcut sc-sync" : "shortcut sc-sync sc-idle"}
-          onClick={() => void syncNow()}
-          disabled={syncing}
-          aria-label={
-            counts.pendiente > 0 ? `Sincronizar (${counts.pendiente} pendientes)` : "Sincronizar"
-          }
-        >
-          <span className="sc-icon">
-            <RefreshCw size={22} aria-hidden="true" className={syncing ? "spin" : ""} />
-            {counts.pendiente > 0 && <b className="sc-badge">{counts.pendiente}</b>}
-          </span>
-          <span>{syncing ? "Enviando…" : "Sincronizar"}</span>
-        </button>
-      </nav>
-
-      <div className="tiles">
-        <Tile
-          tone="verde"
-          art={art("tile-herd")}
-          label="Inventario del hato"
-          icon={<Users size={20} aria-hidden="true" />}
-          value={inv ? <CountUp value={inv.total} /> : "—"}
-          meta={
-            inv
-              ? `animales activos · ${num(inv.bovino)} bovinos, ${num(inv.bufalino)} bufalinos`
-              : undefined
-          }
-          onGo={() => onModule("animales")}
-        >
-          {inv && inv.total > 0 && (
-            <div
-              className="bar"
-              role="img"
-              aria-label={`${pctBov} % bovinos, ${100 - pctBov} % bufalinos`}
-            >
-              <span style={{ width: `${pctBov}%` }} />
-            </div>
-          )}
-        </Tile>
-        <Tile
-          tone="azul"
-          art={art("tile-milk")}
-          label="Leche de la semana"
-          icon={<ModIcon k="produccion" />}
-          value={stats && stats.milk7 > 0 ? `${num(Math.round(stats.milk7))} L` : "0 L"}
-          meta={
-            stats && stats.milk7 > 0
-              ? `≈ ${num(Math.round(stats.milk7 / 7))} L por día`
-              : "Aún sin ordeños esta semana"
-          }
-          trend={
-            stats?.milkTrend != null
-              ? {
-                  text: `${stats.milkTrend > 0 ? "+" : ""}${stats.milkTrend} % vs. semana anterior`,
-                  dir: stats.milkTrend > 2 ? "up" : stats.milkTrend < -2 ? "down" : "flat",
-                }
-              : null
-          }
-          points={stats?.milkDaily}
-          cta={
-            stats && stats.milk7 === 0 && canEvents
-              ? { label: "Registrar ordeño", onClick: () => onModule("produccion") }
-              : null
-          }
-          onGo={() => onModule("produccion")}
-        />
-        <Tile
-          tone="ambar"
-          art={art("tile-calf")}
-          label="Estado reproductivo"
-          icon={<ModIcon k="reproduccion" />}
-          value={stats?.hasRepro ? <CountUp value={stats.pregnant} /> : "0"}
-          meta={
-            stats?.hasRepro
-              ? `preñadas de ${num(stats.females)} hembras`
-              : "Sin servicios registrados"
-          }
-          trend={
-            stats && stats.toPalpate > 0
-              ? { text: `${stats.toPalpate} por palpar`, dir: "flat" }
-              : null
-          }
-          cta={
-            stats && !stats.hasRepro && canEvents
-              ? { label: "Registrar servicio", onClick: () => onModule("reproduccion") }
-              : null
-          }
-          onGo={() => onModule("reproduccion")}
-        />
-        {canSeeModule("economia", role) && (
-          <Tile
-            tone="violeta"
-            art={art("tile-coins")}
-            label="Saldo del mes"
-            icon={<ModIcon k="economia" />}
-            value={monthMovs.length ? moneyM(balance) : "$ 0"}
-            meta={
-              monthMovs.length
-                ? `${monthMovs.length} movimiento(s) este mes`
-                : "Sin ingresos ni gastos este mes"
-            }
-            cta={
-              monthMovs.length === 0
-                ? { label: "Registrar gasto o ingreso", onClick: () => onModule("economia") }
-                : null
-            }
-            onGo={() => onModule("economia")}
-          />
-        )}
-      </div>
-
-      {savedProfile ? (
-        <article className="card dx-card">
-          <CardHead
-            icon={<Stethoscope size={26} aria-hidden="true" />}
-            title="Diagnóstico de su finca"
-            sub="Según el perfil que respondió. Lo que más pide atención va primero."
-          />
-          <DiagnosisView d={diagnose(savedProfile)} compact />
-          <div className="dx-buttons">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setProfileOpen("view")}
-            >
-              Ver completo ›
-            </button>
-            {canProfile && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setProfileOpen("edit")}
-              >
-                Actualizar respuestas
-              </button>
-            )}
-          </div>
-        </article>
-      ) : (
-        canProfile &&
-        farmProfile.known && (
-          <article className="card dx-card">
-            <CardHead
-              icon={<Stethoscope size={26} aria-hidden="true" />}
-              title="Haga el diagnóstico de su finca"
-              sub="Unas preguntas de 2 a 5 minutos para saber por dónde empezar."
-            />
-            <div className="dx-buttons">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setProfileOpen("edit")}
-              >
-                Responder ahora ›
-              </button>
-            </div>
-          </article>
-        )
-      )}
+      {asking && <AssistantDialog initial={null} onClose={() => setAsking(false)} />}
       {profileDialog}
-
-      <AssistantCard />
-
-      <FarmIntel />
-
-      <div className="two">
-        <article className="card">
-          <CardHead
-            icon={<CalendarDays size={26} aria-hidden="true" />}
-            title="Agenda del día"
-            sub="Actividades programadas para hoy en la finca."
-            action={
-              <button type="button" className="btn btn-ghost btn-sm" disabled>
-                Ver agenda completa ›
-              </button>
-            }
-          />
-          {demo ? (
-            <ul className="agenda">
-              {[
-                {
-                  t: "Pesaje del lote de levante",
-                  s: "Lote 1 · Potrero Sur",
-                  st: "Pendiente",
-                  c: "warn",
-                },
-                { t: "Control reproductivo", s: "Vacas en servicio", st: "Pendiente", c: "warn" },
-                {
-                  t: "Visita del asesor",
-                  s: "Revisión general de la finca",
-                  st: "Programada",
-                  c: "info",
-                },
-              ].map((r) => (
-                <li key={r.t}>
-                  <span className="gi gi-on">
-                    <CalendarDays size={22} aria-hidden="true" />
-                  </span>
-                  <span className="ag-text">
-                    <strong>{r.t}</strong>
-                    <small>{r.s}</small>
-                  </span>
-                  <span className={`pill-st st-${r.c}`}>{r.st}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ul className="ghost-list" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <li key={i}>
-                  <span className="gi" />
-                  <span className="gl">
-                    <i />
-                    <i />
-                  </span>
-                  <span className="gp" />
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="ghost-note">
-            <Clock size={16} aria-hidden="true" />{" "}
-            {demo
-              ? "Datos de ejemplo: las tareas reales llegan con el módulo de tareas (semana 11)."
-              : "Las tareas, controles y visitas aparecerán aquí con el módulo de tareas (semana 11)."}
-          </p>
-        </article>
-
-        <article className="card">
-          <CardHead
-            icon={<Bell size={26} aria-hidden="true" />}
-            title="Alertas para revisar"
-            sub="Situaciones que requieren su atención."
-            action={
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSync}>
-                Ver sincronización ›
-              </button>
-            }
-          />
-          {alerts.length === 0 ? (
-            <div className="empty-state ok">
-              <CheckCircle2 size={34} aria-hidden="true" />
-              <p>Todo en orden. No hay alertas por ahora.</p>
-            </div>
-          ) : (
-            <ul className="alert-rows">
-              {alerts.map((a) => (
-                <li key={a.title}>
-                  <span className={`ar-icon ar-${a.tone}`}>{a.icon}</span>
-                  <div className="ar-text">
-                    <strong>{a.title}</strong>
-                    <p>{a.text}</p>
-                  </div>
-                  {a.go && (
-                    <button
-                      type="button"
-                      className="ar-go"
-                      aria-label={`Abrir: ${a.title}`}
-                      onClick={a.go}
-                    >
-                      ›
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-      </div>
-
-      <div className="two two-wide">
-        <article className="card">
-          <CardHead
-            icon={<ClipboardCheck size={26} aria-hidden="true" />}
-            title="Avance de mis planes"
-            sub="Seguimiento al cumplimiento de los planes de la finca."
-            action={
-              <button type="button" className="btn btn-ghost btn-sm" disabled>
-                Ver planes completos ›
-              </button>
-            }
-          />
-          <div className="plans">
-            {[
-              { label: "Sanidad", pct: 45, icon: <ModIcon k="sanidad" size={24} /> },
-              { label: "Pastoreo", pct: 80, icon: <ModIcon k="pasturas" size={24} /> },
-              { label: "Alimentación", pct: 60, icon: <Package size={24} aria-hidden="true" /> },
-            ].map((p) => (
-              <div key={p.label} className="plan">
-                <span className="plan-icon">{p.icon}</span>
-                <div>
-                  <strong>{p.label}</strong>
-                  <span className="plan-bar" aria-hidden="true">
-                    {demo && <i style={{ width: `${p.pct}%` }} />}
-                  </span>
-                  <small>{demo ? `${p.pct} % · ejemplo` : "Sin plan registrado"}</small>
-                </div>
-              </div>
-            ))}
-          </div>
-        </article>
-
-        <article className="card cta-card">
-          <div className="cta-text">
-            <CardHead
-              icon={<Lightbulb size={26} aria-hidden="true" />}
-              title="Apoyo para decidir"
-              sub="Revisa los datos antes de actuar."
-            />
-            <button type="button" className="btn btn-primary" onClick={() => onModule("animales")}>
-              Ver de dónde salen las cifras ›
-            </button>
-          </div>
-          <img className="cta-art" src={art("cta-art")} alt="" />
-        </article>
-      </div>
-
-      <article className="card device">
-        <CardHead
-          icon={<Database size={26} aria-hidden="true" />}
-          title="Este dispositivo"
-          sub="Copia local cifrada de sus fincas."
-        />
-        <dl className="kv kv-row">
-          <div>
-            <dt>Conexión</dt>
-            <dd>{online ? "En línea" : "Sin conexión"}</dd>
-          </div>
-          <div>
-            <dt>Última sincronización</dt>
-            <dd>{lastSync ? fechaHora(lastSync) : "Aún no en esta sesión"}</dd>
-          </div>
-          <div>
-            <dt>Trabajo sin conexión hasta</dt>
-            <dd>{lease ? fechaHora(lease.toISOString()) : "—"}</dd>
-          </div>
-          <div>
-            <dt>Cifrado</dt>
-            <dd>Con su contraseña (AES-256)</dd>
-          </div>
-        </dl>
-      </article>
-    </section>
+    </>
   );
 }
 
@@ -1562,7 +1272,15 @@ function SyncDrawer({ onClose }: { onClose(): void }) {
   }
 
   async function discard(id: string) {
-    if (!window.confirm("¿Descartar este registro? No se enviará al servidor.")) return;
+    if (
+      !(await ask({
+        title: "¿Descartar este registro?",
+        message: "No se enviará al servidor.",
+        confirm: "Descartar",
+        danger: true,
+      }))
+    )
+      return;
     await localdb.outboxDiscard(id);
     await refresh();
   }

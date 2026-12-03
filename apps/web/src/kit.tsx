@@ -1,8 +1,8 @@
-import { Search } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { CardHead } from "./components";
-import { dataScope, demoOnly } from "./lib/scope";
+import { dataScope, demoOnly, seedFor } from "./lib/scope";
 
 export { demoOnly, isDemoOrg, isDemoScope, setDataScope } from "./lib/scope";
 import type { VoiceField } from "./lib/voice";
@@ -62,7 +62,7 @@ export function useStore<T>(key: string, seed: T[]): [T[], (r: T) => void, () =>
     }
   };
   return [
-    [...extra, ...demoOnly(seed)],
+    [...extra, ...demoOnly(seedFor(key, seed))],
     (r) =>
       setExtra((p) => {
         const n = [r, ...p];
@@ -79,11 +79,12 @@ export function useStore<T>(key: string, seed: T[]): [T[], (r: T) => void, () =>
 /* ───────────── Estructura ───────────── */
 
 export function Tabs<K extends string>(props: {
-  tabs: { key: K; label: string; badge?: number | string }[];
+  tabs: { key: K; label: string; badge?: number | string | undefined }[];
   value: K;
   onChange(k: K): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [picking, setPicking] = useState(false);
   // La pestaña activa siempre queda a la vista en la barra desplazable.
   // biome-ignore lint/correctness/useExhaustiveDependencies: se recalcula al cambiar de pestaña
   useEffect(() => {
@@ -95,22 +96,79 @@ export function Tabs<K extends string>(props: {
         behavior: "smooth",
       });
   }, [props.value]);
+  const current = props.tabs.find((t) => t.key === props.value) ?? props.tabs[0];
   return (
-    <div className="kit-tabs" role="tablist" ref={ref}>
-      {props.tabs.map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          role="tab"
-          aria-selected={t.key === props.value}
-          className={t.key === props.value ? "kit-tab on" : "kit-tab"}
-          onClick={() => props.onChange(t.key)}
-        >
-          {t.label}
-          {t.badge !== undefined && <span className="kit-badge">{t.badge}</span>}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="kit-tabs" role="tablist" ref={ref}>
+        {props.tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={t.key === props.value}
+            className={t.key === props.value ? "kit-tab on" : "kit-tab"}
+            onClick={() => props.onChange(t.key)}
+          >
+            {t.label}
+            {t.badge !== undefined && <span className="kit-badge">{t.badge}</span>}
+          </button>
+        ))}
+      </div>
+
+      {/* En celular: un solo botón con la sección actual; las demás se eligen en una lista. */}
+      <button
+        type="button"
+        className="kit-tabpick"
+        aria-haspopup="dialog"
+        onClick={() => setPicking(true)}
+      >
+        <span className="ktp-label">Sección</span>
+        <span className="ktp-value">
+          {current?.label}
+          {current?.badge !== undefined && <span className="kit-badge">{current.badge}</span>}
+        </span>
+        <span className="ktp-more">
+          {props.tabs.length} secciones <ChevronDown size={18} aria-hidden="true" />
+        </span>
+      </button>
+      {picking && (
+        <>
+          <button
+            type="button"
+            className="backdrop"
+            aria-label="Cerrar"
+            tabIndex={-1}
+            onClick={() => setPicking(false)}
+          />
+          <dialog open className="sheet-panel kit-tabsheet" aria-label="Elegir sección">
+            <span className="grabber" aria-hidden="true" />
+            <h2>Ir a la sección</h2>
+            <ul>
+              {props.tabs.map((t) => {
+                const on = t.key === props.value;
+                return (
+                  <li key={t.key}>
+                    <button
+                      type="button"
+                      className={on ? "kts-row on" : "kts-row"}
+                      aria-current={on ? "true" : undefined}
+                      onClick={() => {
+                        props.onChange(t.key);
+                        setPicking(false);
+                      }}
+                    >
+                      <span>{t.label}</span>
+                      {t.badge !== undefined && <span className="kit-badge">{t.badge}</span>}
+                      {on && <Check size={20} aria-hidden="true" className="kts-check" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </dialog>
+        </>
+      )}
+    </>
   );
 }
 
@@ -192,25 +250,40 @@ export interface AlertItem {
   action?: { label: string; run(): void };
 }
 export function Alerts({ items, empty }: { items: AlertItem[]; empty?: string }) {
+  const [all, setAll] = useState(false);
   if (items.length === 0) return <p className="hint">{empty ?? "Sin alertas por ahora."}</p>;
+  // Las tres primeras bastan para saber qué hacer; el resto, a un toque.
+  const LIMIT = 3;
+  const shown = all || items.length <= LIMIT + 1 ? items : items.slice(0, LIMIT);
   return (
-    <ul className="kit-alerts">
-      {items.map((a, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: lista derivada sin identificador
-        <li key={i} className={`al-${a.tone}`}>
-          <span className="al-dot" />
-          <span className="al-text">
-            <strong>{a.title}</strong>
-            <small>{a.text}</small>
-          </span>
-          {a.action && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={a.action.run}>
-              {a.action.label}
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="kit-alerts">
+        {shown.map((a, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: lista derivada sin identificador
+          <li key={i} className={`al-${a.tone}`}>
+            <span className="al-dot" />
+            <span className="al-text">
+              <strong>{a.title}</strong>
+              <small>{a.text}</small>
+            </span>
+            {a.action && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={a.action.run}>
+                {a.action.label}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {shown.length < items.length && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm kit-alerts-more"
+          onClick={() => setAll(true)}
+        >
+          Ver {items.length - shown.length} más
+        </button>
+      )}
+    </>
   );
 }
 
@@ -439,6 +512,9 @@ export function FormDialog(props: {
     if (props.open && !d.open) {
       setVals(init());
       d.showModal();
+      // En pantallas táctiles no se deja marcado el botón de cerrar al abrir.
+      if (matchMedia("(pointer: coarse)").matches)
+        (document.activeElement as HTMLElement | null)?.blur();
     }
     if (!props.open && d.open) d.close();
   }, [props.open]);

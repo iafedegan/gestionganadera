@@ -9,8 +9,10 @@ import {
   Wind,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { FarmDialog } from "./FarmForm";
-import { useFarms } from "./animals";
+import { type DashState, DashTile } from "./HomeStory";
+import { useActiveFarm, useFarms } from "./animals";
 import { CardHead } from "./components";
 import { useHerdData } from "./herdData";
 import {
@@ -27,6 +29,16 @@ import { useApp } from "./state";
 
 const TONE = { rojo: "al-rojo", ambar: "al-ambar", verde: "al-verde", azul: "al-azul" } as const;
 const thiTone = (v: number) => (v < 72 ? "ok" : v < 79 ? "warn" : "bad");
+/** El calor del día en tres o cuatro palabras, para el recuadro del Inicio. */
+const calorCorto = (thi: number) =>
+  thi < 72
+    ? "Cómodo para el ganado"
+    : thi < 79
+      ? "Calor algo pesado"
+      : thi < 89
+        ? "Calor fuerte: sombra y agua"
+        : "Calor extremo: sombra y agua";
+
 const day = (d: string, i: number) =>
   i === 0 ? "Hoy" : new Date(`${d}T12:00:00`).toLocaleDateString("es-CO", { weekday: "short" });
 
@@ -50,14 +62,33 @@ function Insights({ items }: { items: Insight[] }) {
  * «Su finca hoy»: el clima de los próximos 7 días y el suelo donde está el hato, con alertas
  * que anticipan estrés calórico, lluvias fuertes o sequía. Funciona sin señal con lo último guardado.
  */
-export function FarmIntel() {
+export function FarmIntel({
+  tile = false,
+  onState,
+}: {
+  tile?: boolean;
+  /** Avisa el semáforo del calor de hoy (para el resumen del Inicio). */
+  onState?(s: DashState): void;
+} = {}) {
   const { online } = useApp();
+  const [open, setOpen] = useState(!tile);
   const farms = useFarms();
   const herd = useHerdData();
-  const farm = farms.find((f) => f.latitude != null && f.longitude != null) ?? farms[0];
+  const active = useActiveFarm();
+  const farm =
+    farms.find((f) => f.id === active) ??
+    farms.find((f) => f.latitude != null && f.longitude != null) ??
+    farms[0];
   const lat = farm?.latitude ?? null;
   const lon = farm?.longitude ?? null;
   const [weather, setWeather] = useState<Weather | null>(null);
+  const todayThi = weather?.days[0]?.thi ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onState es estable para quien lo pasa
+  useEffect(() => {
+    if (todayThi === null) return;
+    const t = thiTone(todayThi);
+    onState?.(t === "ok" ? "ok" : t === "warn" ? "warn" : "bad");
+  }, [todayThi]);
   const [soil, setSoil] = useState<Soil | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -67,14 +98,32 @@ export function FarmIntel() {
   useEffect(() => {
     if (lat === null || lon === null) return;
     setLoading(true);
-    void Promise.all([getWeather(lat, lon), getSoil(lat, lon)]).then(([w, s]) => {
+    // El clima no espera al suelo: SoilGrids puede tardar bastante más.
+    void getWeather(lat, lon).then((w) => {
       setWeather(w);
-      setSoil(s);
       setLoading(false);
     });
+    void getSoil(lat, lon).then(setSoil);
   }, [lat, lon, online]);
 
   if (!farm) return null;
+
+  if ((lat === null || lon === null) && tile) {
+    return (
+      <>
+        <DashTile
+          icon={MapPin}
+          tone="sol"
+          label="Clima"
+          value="—"
+          note="Ubique su finca para verlo"
+          state="none"
+          onClick={() => setEditing(true)}
+        />
+        {editing && <FarmDialog farm={farm} onClose={() => setEditing(false)} />}
+      </>
+    );
+  }
 
   if (lat === null || lon === null) {
     return (
@@ -100,7 +149,7 @@ export function FarmIntel() {
   const now = weather?.current;
   const today = weather?.days[0];
 
-  return (
+  const full = (
     <article className="card intel">
       <CardHead
         icon={<Sun size={26} aria-hidden="true" />}
@@ -246,4 +295,56 @@ export function FarmIntel() {
       </p>
     </article>
   );
+
+  if (tile) {
+    const tone = today ? thiTone(today.thi) : null;
+    return (
+      <>
+        <DashTile
+          icon={today && today.rain >= 5 ? CloudRain : Sun}
+          tone="sol"
+          label="Clima hoy"
+          value={now ? `${Math.round(now.temp)}°` : "…"}
+          note={today ? calorCorto(today.thi) : loading ? "Consultando…" : "Sin pronóstico"}
+          state={tone === "ok" ? "ok" : tone === "warn" ? "warn" : tone === "bad" ? "bad" : "none"}
+          loading={!now}
+          viz={
+            today ? (
+              <span className="dt-heat" aria-hidden="true">
+                <i
+                  style={{ left: `${Math.min(Math.max(((today.thi - 60) / 35) * 100, 0), 100)}%` }}
+                />
+              </span>
+            ) : undefined
+          }
+          onClick={() => setOpen(true)}
+        />
+        {open &&
+          createPortal(
+            <>
+              <button
+                type="button"
+                className="backdrop"
+                aria-label="Cerrar"
+                tabIndex={-1}
+                onClick={() => setOpen(false)}
+              />
+              <aside className="sheet-panel intel-sheet" aria-label="Clima y suelo">
+                <span className="grabber" aria-hidden="true" />
+                {full}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block"
+                  onClick={() => setOpen(false)}
+                >
+                  Cerrar
+                </button>
+              </aside>
+            </>,
+            document.body,
+          )}
+      </>
+    );
+  }
+  return full;
 }

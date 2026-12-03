@@ -147,12 +147,15 @@ export type Permission =
   | "team.manage";
 
 const MATRIX: Record<Role, readonly Permission[]> = {
+  // Administrador de la finca: la dirige por el propietario. Contrata y paga al equipo, compra
+  // insumos y vende leche y ganado, así que necesita ver los costos. La clave de IA es del dueño.
   admin_entidad: [
     "farm.read",
     "farm.write",
     "animal.read",
     "animal.write",
     "event.write",
+    "economy.read",
     "supply.write",
     "stock.write",
     "audit.read",
@@ -170,10 +173,23 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "audit.read",
     "team.manage",
   ],
+  // Mayordomo (jefe de finca): dirige el trabajo diario, registra animales y maneja la bodega.
+  // No ve la economía, no cambia los datos de la finca ni administra el equipo.
+  mayordomo: [
+    "farm.read",
+    "animal.read",
+    "animal.write",
+    "event.write",
+    "supply.write",
+    "stock.write",
+  ],
+  // Veterinario: historia clínica, reproducción y tratamientos; descuenta medicamentos de bodega.
+  veterinario: ["farm.read", "animal.read", "event.write", "stock.write"],
   // TDR: operario con consulta mínima y captura de eventos autorizados; sin administración.
   // Puede recibir y consumir insumos en bodega, pero no crear el catálogo ni ver costos.
   operario: ["farm.read", "animal.read", "event.write", "stock.write"],
-  // TDR: técnico con consulta y registro técnico; sin acceso económico por defecto.
+  // Asesor técnico (zootecnista, agrónomo o extensionista): consulta y registro técnico;
+  // sin acceso económico por defecto (TDR).
   tecnico: ["farm.read", "animal.read", "event.write"],
 };
 
@@ -183,10 +199,12 @@ export function can(role: Role, permission: Permission): boolean {
 
 /** Etiqueta legible de cada rol para la interfaz. */
 export const ROLE_LABEL: Record<Role, string> = {
-  admin_entidad: "Administrador de entidad",
-  propietario: "Propietario o administrador de finca",
-  operario: "Operario",
-  tecnico: "Técnico o asesor",
+  admin_entidad: "Administrador de la finca",
+  propietario: "Propietario",
+  mayordomo: "Mayordomo (jefe de finca)",
+  operario: "Operario o vaquero",
+  veterinario: "Veterinario",
+  tecnico: "Asesor técnico",
 };
 
 /* ───────────── Insumos y existencias (ERP 1) ───────────── */
@@ -410,4 +428,7 @@ export function isDryOffDue(
 }
 export * from "./diagnosis";
 export * from "./exportDocs";
+export * from "./expediente";
+export * from "./trazabilidad";
 export * from "./exportForms";
+export * from "./emergency.js";

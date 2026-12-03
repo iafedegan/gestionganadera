@@ -10,11 +10,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      // «autoUpdate»: el service worker nuevo se activa de inmediato; el registro va en lib/appUpdate.
       registerType: "autoUpdate",
-      includeAssets: ["icon.svg", "apple-touch-icon.png"],
+      injectRegister: false,
+      includeAssets: ["logo.png", "apple-touch-icon.png", "sw-avisos.js"],
       manifest: {
-        name: "Sistema Integral de Gestión Ganadera",
-        short_name: "Gestión Ganadera",
+        name: "GanSmart",
+        short_name: "GanSmart",
         description: "Gestión de fincas, animales y registros de campo, también sin conexión.",
         lang: "es-CO",
         start_url: "/app/?source=pwa",
@@ -26,16 +28,20 @@ export default defineConfig({
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-          { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+          { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
       workbox: {
+        // Sin esto la versión nueva se queda esperando a que se cierren todas las pestañas.
+        skipWaiting: true,
+        clientsClaim: true,
         // Todo el shell, las fuentes y el motor SQLite quedan disponibles sin red.
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,woff,woff2}"],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: "/app/index.html",
         navigateFallbackDenylist: [/^\/v1\//],
+        // Al tocar una notificación de urgencia se vuelve a la aplicación.
+        importScripts: ["sw-avisos.js"],
       },
     }),
   ],

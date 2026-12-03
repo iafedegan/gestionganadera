@@ -16,8 +16,10 @@ import {
   useState,
 } from "react";
 import { ApiError, NetworkError, api } from "./lib/api";
+import { errorText } from "./lib/errorText";
 import { localdb } from "./lib/localdb";
-import { isDemoOrg, setDataScope } from "./lib/scope";
+import { chosenOrg, preferOrg, rememberOrg } from "./lib/orgs";
+import { isDemoOrg, isRichDemo, setDataScope } from "./lib/scope";
 import {
   clearKeystore,
   lastEmail,
@@ -73,6 +75,10 @@ interface AppState {
     input: RegisterInvitedRequest,
   ): Promise<{ ok: true } | { ok: false; message: string }>;
   acceptInvitation(code: string): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Vuelve a pedir los accesos al servidor (p. ej. si lo agregaron a otra ganadería). */
+  reloadSession(): Promise<void>;
+  /** Pasa a trabajar en otra de las ganaderías de la persona. */
+  switchOrg(orgId: string): void;
   logout(): Promise<void>;
   syncNow(): Promise<SyncOutcome | null>;
   refresh(): Promise<void>;
@@ -88,7 +94,13 @@ export const useApp = (): AppState => {
 const ZERO: Counts = { pendiente: 0, rechazado: 0, conflicto: 0 };
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<SessionDto | null>(null);
+  const [stored, setSession] = useState<SessionDto | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  // La ganadería elegida va de primera: es con la que trabaja toda la aplicación.
+  const session = useMemo(
+    () => stored && preferOrg(stored, picked ?? chosenOrg(stored.userId)),
+    [stored, picked],
+  );
   const [booting, setBooting] = useState(canResume);
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -116,7 +128,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const orgId = session?.memberships[0]?.organizationId ?? "";
   const role = session?.memberships[0]?.role ?? null;
   // Antes de pintar cualquier pantalla: datos de ejemplo solo en la organización demostrativa.
-  setDataScope(orgId, isDemoOrg(session?.memberships[0]?.organizationName));
+  setDataScope(
+    orgId,
+    isDemoOrg(session?.memberships[0]?.organizationName),
+    isRichDemo(session?.memberships[0]?.organizationName),
+  );
 
   const refresh = useCallback(async () => {
     if (!orgId) return;
@@ -212,7 +228,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!(err instanceof NetworkError)) {
           return {
             ok: false as const,
-            message: err instanceof Error ? err.message : "Error inesperado.",
+            message: errorText(err),
           };
         }
       }
@@ -243,10 +259,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (msg === "CLAVE_INCORRECTA")
           return { ok: false as const, message: "Contraseña incorrecta." };
         if (msg.startsWith("ALMACENAMIENTO"))
-          return {
-            ok: false as const,
-            message: "La aplicación ya está abierta en otra pestaña o ventana.",
-          };
+          return { ok: false as const, message: errorText(err) };
         return { ok: false as const, message: "No se pudo abrir la copia local." };
       }
       setSession(stored);
@@ -289,7 +302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           };
         return {
           ok: false as const,
-          message: err instanceof Error ? err.message : "Error inesperado.",
+          message: errorText(err),
         };
       }
     },
@@ -310,7 +323,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return { ok: false as const, message: "Necesita conexión a internet." };
         return {
           ok: false as const,
-          message: err instanceof Error ? err.message : "Error inesperado.",
+          message: errorText(err),
         };
       }
     },
@@ -337,8 +350,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const acceptInvitation: AppState["acceptInvitation"] = useCallback(async (code) => {
     try {
+      const before = new Set(loadSession(lastEmail())?.memberships.map((m) => m.organizationId));
       const s = await api.acceptInvitation(code);
       saveSession(s);
+      // Se pasa de una vez a la ganadería recién agregada.
+      const added = s.memberships.find((m) => !before.has(m.organizationId));
+      if (added) {
+        rememberOrg(s.userId, added.organizationId);
+        setPicked(added.organizationId);
+      }
       setSession(s);
       return { ok: true as const };
     } catch (err) {
@@ -349,6 +369,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
     }
   }, []);
+
+  const reloadSession = useCallback(async () => {
+    try {
+      const s = await api.me();
+      saveSession(s);
+      setSession(s);
+    } catch {
+      /* sin red: se reintenta después */
+    }
+  }, []);
+
+  const userId = stored?.userId;
+  const switchOrg: AppState["switchOrg"] = useCallback(
+    (id) => {
+      if (userId) rememberOrg(userId, id);
+      setPicked(id);
+    },
+    [userId],
+  );
 
   const completeOnboarding: AppState["completeOnboarding"] = useCallback(async (input) => {
     try {
@@ -371,6 +410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await localdb.lock();
     api.logout().catch(() => undefined);
     setSession(null);
+    setPicked(null);
     setCounts(ZERO);
     setLastSync(null);
     setSyncNotice(null);
@@ -418,10 +458,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       entered.current = null;
       return;
     }
-    if (entered.current === session.userId) return;
-    entered.current = session.userId;
+    const here = `${session.userId}:${orgId}`;
+    if (entered.current === here) return;
+    entered.current = here;
     void refresh().then(() => syncNow());
-  }, [session, refresh, syncNow]);
+  }, [session, orgId, refresh, syncNow]);
 
   useEffect(() => {
     const on = () => void syncNow();
@@ -456,6 +497,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       registerInvited,
       acceptInvitation,
+      switchOrg,
+      reloadSession,
       logout,
       syncNow,
       refresh,
@@ -481,6 +524,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       registerInvited,
       acceptInvitation,
+      switchOrg,
+      reloadSession,
       logout,
       syncNow,
       refresh,

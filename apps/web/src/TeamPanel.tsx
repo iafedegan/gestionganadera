@@ -1,7 +1,8 @@
-import type { InvitationDto, InviteRole, Role, TeamDto } from "@ganaderia/contracts";
+import type { InvitationDto, InviteRole, Role, TeamDto, VetOption } from "@ganaderia/contracts";
 import { can } from "@ganaderia/domain";
 import {
   Check,
+  ClipboardCheck,
   Copy,
   HardHat,
   Share2,
@@ -12,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ask } from "./Ask";
+import { Avatar, useMyAvatar } from "./Avatar";
 import { useFarms } from "./animals";
 import { CardHead } from "./components";
 import { ApiError, api } from "./lib/api";
@@ -20,28 +23,42 @@ import { useApp } from "./state";
 const ROLE_NAME: Record<Role, string> = {
   propietario: "Propietario",
   admin_entidad: "Administrador",
-  operario: "Empleado",
-  tecnico: "Veterinario o asesor",
+  mayordomo: "Mayordomo",
+  operario: "Operario",
+  veterinario: "Veterinario",
+  tecnico: "Asesor técnico",
 };
 
 const WHO: { role: InviteRole; icon: typeof HardHat; title: string; text: string }[] = [
   {
     role: "operario",
     icon: HardHat,
-    title: "Un empleado",
-    text: "Mayordomo, ordeñador o vaquero. Registra animales, eventos del día y la bodega. No ve costos.",
+    title: "Un operario",
+    text: "Ordeñador o vaquero. Anota ordeños, pesajes y novedades del día. No ve costos ni administra.",
+  },
+  {
+    role: "mayordomo",
+    icon: Users,
+    title: "El mayordomo",
+    text: "Jefe de finca: dirige el trabajo diario, registra animales, maneja potreros y bodega. No ve costos.",
+  },
+  {
+    role: "veterinario",
+    icon: Stethoscope,
+    title: "Mi veterinario",
+    text: "Historia clínica, reproducción y tratamientos; recibe las urgencias. Sin acceso a la economía y por el tiempo que usted decida.",
   },
   {
     role: "tecnico",
-    icon: Stethoscope,
-    title: "Mi veterinario o asesor",
-    text: "Ve la hoja de vida, la historia clínica y la reproducción, y registra tratamientos. Sin acceso a la economía y por el tiempo que usted decida.",
+    icon: ClipboardCheck,
+    title: "Un asesor técnico",
+    text: "Zootecnista o agrónomo: potreros, indicadores, trazabilidad y visitas. Sin costos y por el tiempo que usted decida.",
   },
   {
     role: "admin_entidad",
     icon: ShieldCheck,
     title: "Un administrador",
-    text: "Maneja la finca completa e invita personas. No ve la economía.",
+    text: "Dirige la finca por usted: equipo, compras, ventas y costos. La clave de IA sigue siendo suya.",
   },
 ];
 
@@ -64,11 +81,12 @@ const initials = (n: string) =>
 const linkFor = (code: string) => `${location.origin}/app/?invitacion=${encodeURIComponent(code)}`;
 
 function shareText(org: string, role: InviteRole, code: string) {
-  return `Hola, lo invito a ${org} en Gestión Ganadera como ${ROLE_NAME[role].toLowerCase()}. Abra este enlace para crear su cuenta: ${linkFor(code)} (código ${code}).`;
+  return `Hola, lo invito a ${org} en GanSmart como ${ROLE_NAME[role].toLowerCase()}. Abra este enlace para crear su cuenta: ${linkFor(code)}. Si ya tiene cuenta, en su menú toque «Unirme con un código» y escriba ${code}.`;
 }
 
 /** Equipo de la organización: quién tiene acceso, invitaciones pendientes y nuevas invitaciones. */
 export function TeamPanel() {
+  const myPhoto = useMyAvatar();
   const { orgId, role, session, online, notify } = useApp();
   const farms = useFarms();
   const [team, setTeam] = useState<TeamDto | null>(null);
@@ -119,9 +137,11 @@ export function TeamPanel() {
           <ul className="team-list">
             {team.members.map((m) => (
               <li key={m.membershipId}>
-                <span className="avatar sm" aria-hidden="true">
-                  {initials(m.displayName)}
-                </span>
+                <Avatar
+                  className="sm"
+                  initials={initials(m.displayName)}
+                  src={m.isMe ? myPhoto : (m.avatar ?? null)}
+                />
                 <span className="tm-text">
                   <b>
                     {m.displayName}
@@ -138,9 +158,12 @@ export function TeamPanel() {
                     className="btn btn-ghost btn-sm danger"
                     onClick={async () => {
                       if (
-                        !window.confirm(
-                          `¿Quitar el acceso de ${m.displayName}? Dejará de ver la información desde ya.`,
-                        )
+                        !(await ask({
+                          title: `¿Quitar el acceso de ${m.displayName}?`,
+                          message: "Dejará de ver la información desde ya.",
+                          confirm: "Quitar acceso",
+                          danger: true,
+                        }))
                       )
                         return;
                       try {
@@ -180,7 +203,15 @@ export function TeamPanel() {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={async () => {
-                        if (!window.confirm(`¿Anular la invitación de ${i.label}?`)) return;
+                        if (
+                          !(await ask({
+                            title: `¿Anular la invitación de ${i.label}?`,
+                            message: "El enlace deja de servir.",
+                            confirm: "Anular",
+                            danger: true,
+                          }))
+                        )
+                          return;
                         await api.revokeInvitation(orgId, i.id).catch(() => undefined);
                         void load();
                       }}
@@ -216,7 +247,7 @@ function InviteDialog(props: {
   farms: { id: string; name: string }[];
   onClose(): void;
 }) {
-  const { orgId } = useApp();
+  const { orgId, notify } = useApp();
   const ref = useRef<HTMLDialogElement>(null);
   const [who, setWho] = useState<InviteRole | null>(null);
   const [label, setLabel] = useState("");
@@ -241,7 +272,7 @@ function InviteDialog(props: {
         role: who,
         label: label.trim(),
         ...(farmId ? { farmId } : {}),
-        ...(who === "tecnico" && days > 0 ? { accessDays: days } : {}),
+        ...((who === "tecnico" || who === "veterinario") && days > 0 ? { accessDays: days } : {}),
       });
       setDone({ code: r.code, role: who });
     } catch (e) {
@@ -302,8 +333,20 @@ function InviteDialog(props: {
                   })}
                 </div>
               </section>
+              {who === "veterinario" && (
+                <VetPicker
+                  days={days}
+                  onAdded={(name) => {
+                    notify(`${name} ya hace parte de su equipo.`, "ok");
+                    ref.current?.close();
+                  }}
+                />
+              )}
               {who && (
                 <section className="fsec">
+                  {who === "veterinario" && (
+                    <h3 className="fsec-t">¿No aparece? Invite con un código</h3>
+                  )}
                   <div className="kf-grid">
                     <label htmlFor="inv-label">
                       Nombre de la persona
@@ -312,7 +355,7 @@ function InviteDialog(props: {
                         value={label}
                         onChange={(e) => setLabel(e.target.value)}
                         placeholder={
-                          who === "tecnico" ? "Ej. Dra. Marcela Ruiz" : "Ej. Pedro Gómez"
+                          who === "veterinario" ? "Ej. Dra. Marcela Ruiz" : "Ej. Pedro Gómez"
                         }
                         autoComplete="off"
                       />
@@ -335,7 +378,7 @@ function InviteDialog(props: {
                       </label>
                     )}
                   </div>
-                  {who === "tecnico" && (
+                  {(who === "tecnico" || who === "veterinario") && (
                     <>
                       <p className="ob-label">¿Por cuánto tiempo tendrá acceso?</p>
                       <div className="ob-chips">
@@ -364,7 +407,10 @@ function InviteDialog(props: {
           )}
           {done && (
             <section className="fsec inv-done">
-              <p>Envíele este enlace. Al abrirlo crea su cuenta y entra directo a {props.org}.</p>
+              <p>
+                Envíele este enlace para crear su cuenta en {props.org}. Si ya tiene cuenta, en su
+                menú toca «Unirme con un código».
+              </p>
               <div className="inv-code" aria-label="Código de invitación">
                 {done.code}
               </div>
@@ -423,5 +469,105 @@ function InviteDialog(props: {
         </div>
       </div>
     </dialog>
+  );
+}
+
+/** Veterinarios registrados: se busca por nombre y se agrega de una vez, sin código. */
+function VetPicker(props: { days: number; onAdded(name: string): void }) {
+  const { orgId } = useApp();
+  const [vets, setVets] = useState<VetOption[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    api.vets(orgId).then(
+      (r) => setVets(r.items),
+      () => setError("Necesita conexión para ver los veterinarios."),
+    );
+  }, [orgId]);
+
+  // En el celular la lista queda debajo de las opciones: se lleva a la vista al llegar.
+  useEffect(() => {
+    if (vets) box.current?.scrollIntoView({ block: "start" });
+  }, [vets]);
+
+  const plain = (t: string) =>
+    t
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase();
+  const shown = vets?.filter((v) => plain(v.displayName).includes(plain(search.trim())));
+
+  async function add(v: VetOption) {
+    if (
+      !(await ask({
+        title: `¿Dar acceso a ${v.displayName}?`,
+        message: "Verá la información de sus fincas.",
+        confirm: "Dar acceso",
+      }))
+    )
+      return;
+    setBusy(v.userId);
+    setError(null);
+    try {
+      await api.addVet({
+        organizationId: orgId,
+        userId: v.userId,
+        ...(props.days > 0 ? { accessDays: props.days } : {}),
+      });
+      props.onAdded(v.displayName);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Necesita conexión para agregar.");
+      setBusy("");
+    }
+  }
+
+  return (
+    <section className="fsec vet-pick" ref={box}>
+      <h3 className="fsec-t">Veterinarios registrados</h3>
+      <p className="hint">
+        Al agregarlo tendrá acceso{" "}
+        {DAYS.find((d) => d.v === props.days)?.l === "Sin vencimiento"
+          ? "sin vencimiento"
+          : `por ${DAYS.find((d) => d.v === props.days)?.l}`}
+        . El tiempo se cambia más abajo.
+      </p>
+      {(vets?.length ?? 0) > 5 && (
+        <label>
+          Buscar por nombre
+          <input value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
+        </label>
+      )}
+      {!vets && !error && <p className="hint">Buscando…</p>}
+      {shown?.length === 0 && <p className="hint">No hay veterinarios con ese nombre.</p>}
+      <ul className="team-list">
+        {shown?.map((v) => (
+          <li key={v.userId}>
+            <Avatar className="sm" initials={initials(v.displayName)} src={null} />
+            <span className="tm-text">
+              <b>{v.displayName}</b>
+              <small>{v.inTeam ? "Ya está en su equipo" : "Veterinario"}</small>
+            </span>
+            {!v.inTeam && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy !== ""}
+                onClick={() => void add(v)}
+              >
+                Agregar
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p role="alert" className="login-alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }

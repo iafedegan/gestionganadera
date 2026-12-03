@@ -8,21 +8,27 @@ import {
   Dna,
   Droplets,
   FileText,
+  FolderOpen,
+  GraduationCap,
   Home,
   Leaf,
   type LucideIcon,
   Map as MapIcon,
+  MessagesSquare,
   Milk,
+  Newspaper,
   Package,
   PawPrint,
   Scale,
   Scan,
   Settings,
   ShieldCheck,
+  ShoppingCart,
   Sprout,
   Stethoscope,
   Store,
   Tractor,
+  Trees,
   TrendingUp,
   Users,
   UsersRound,
@@ -35,7 +41,10 @@ import { type Permission, can } from "@ganaderia/domain";
 
 export type ModuleKey =
   | "inicio"
+  | "proyeccion"
   | "animales"
+  | "expediente"
+  | "trazabilidad"
   | "produccion"
   | "reproduccion"
   | "sanidad"
@@ -43,6 +52,10 @@ export type ModuleKey =
   | "economia"
   | "asistencia"
   | "configuracion"
+  | "noticias"
+  | "capacitacion"
+  | "tienda"
+  | "comunidad"
   | "compras"
   | "ventas"
   | "personal"
@@ -63,8 +76,8 @@ export interface ModuleDef {
   label: string;
   short: string;
   icon: LucideIcon;
-  /** Grupo de la navegación: operación del hato (por defecto) o gestión empresarial (ERP). */
-  group?: "erp";
+  /** Grupo de la navegación: operación del hato (por defecto), ecosistema del gremio o ERP. */
+  group?: "erp" | "ecosistema";
   /** Semana o fase del plan en que se activa; vacío si ya está disponible. */
   phase?: string;
   title?: string;
@@ -75,7 +88,10 @@ export interface ModuleDef {
 
 export const MODULES: ModuleDef[] = [
   { key: "inicio", label: "Inicio", short: "Inicio", icon: Home },
+  { key: "proyeccion", label: "Proyección", short: "Proyección", icon: TrendingUp },
   { key: "animales", label: "Animales", short: "Animales", icon: PawPrint },
+  { key: "expediente", label: "Expediente de la finca", short: "Expediente", icon: FolderOpen },
+  { key: "trazabilidad", label: "Trazabilidad y bosque", short: "Trazabilidad", icon: Trees },
   {
     key: "produccion",
     label: "Producción",
@@ -274,7 +290,30 @@ export const MODULES: ModuleDef[] = [
       },
     ],
   },
-  { key: "configuracion", label: "Configuración", short: "Config.", icon: Settings },
+  { key: "configuracion", label: "Configuración", short: "Ajustes", icon: Settings },
+  // Ecosistema FEDEGÁN 5.0: lo que ya existe en el gremio, conectado a la app.
+  { key: "noticias", label: "Noticias", short: "Noticias", icon: Newspaper, group: "ecosistema" },
+  {
+    key: "capacitacion",
+    label: "Capacitación",
+    short: "Cursos",
+    icon: GraduationCap,
+    group: "ecosistema",
+  },
+  {
+    key: "tienda",
+    label: "Tienda TvGan",
+    short: "Tienda",
+    icon: ShoppingCart,
+    group: "ecosistema",
+  },
+  {
+    key: "comunidad",
+    label: "Comunidad",
+    short: "Comunidad",
+    icon: MessagesSquare,
+    group: "ecosistema",
+  },
   {
     key: "compras",
     label: "Compras e insumos",
@@ -446,6 +485,11 @@ export const MODULES: ModuleDef[] = [
   },
 ];
 
+export const GROUP_LABEL: Record<NonNullable<ModuleDef["group"]>, string> = {
+  ecosistema: "Ecosistema FEDEGÁN 5.0",
+  erp: "Gestión empresarial · ERP",
+};
+
 export const moduleByKey = (k: ModuleKey) => MODULES.find((m) => m.key === k) as ModuleDef;
 
 /**
@@ -461,7 +505,79 @@ const REQUIRES: Partial<Record<ModuleKey, Permission>> = {
   activos: "farm.write",
 };
 
+/**
+ * Módulos de cada rol: solo lo que esa persona usa en su trabajo. El propietario y el
+ * administrador ven todos los que sus permisos admiten.
+ *
+ * - Proyección (lo que viene: partos, secados, leche): para quien planea el trabajo; el operario no.
+ * - Mayordomo: el día a día de la finca (hato, ordeño, potreros, bodega) y los compromisos de
+ *   las visitas técnicas. No compra en la tienda ni ve noticias o la comunidad de productores.
+ * - Veterinario: historia clínica, reproducción y la producción como señal clínica (caída de
+ *   leche, retiros, pesos); deja recomendaciones en Asistencia técnica. Potreros, expediente,
+ *   bosque y el ecosistema del gremio no son de su trabajo.
+ * - Operario o vaquero: anotar lo del día y capacitarse (Escuela Virtual).
+ * - Asesor técnico: zootecnista o agrónomo que acompaña la finca: expediente, trazabilidad,
+ *   potreros, indicadores y visitas.
+ */
+const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
+  mayordomo: [
+    "inicio",
+    "proyeccion",
+    "animales",
+    "produccion",
+    "reproduccion",
+    "sanidad",
+    "pasturas",
+    "compras",
+    "asistencia",
+    "configuracion",
+    "capacitacion",
+  ],
+  veterinario: [
+    "inicio",
+    "proyeccion",
+    "animales",
+    "sanidad",
+    "reproduccion",
+    "produccion",
+    "asistencia",
+    "configuracion",
+  ],
+  operario: [
+    "inicio",
+    "animales",
+    "produccion",
+    "reproduccion",
+    "sanidad",
+    "configuracion",
+    "capacitacion",
+  ],
+  tecnico: [
+    "inicio",
+    "proyeccion",
+    "animales",
+    "expediente",
+    "trazabilidad",
+    "produccion",
+    "reproduccion",
+    "sanidad",
+    "pasturas",
+    "asistencia",
+    "configuracion",
+  ],
+};
+
+/** Botones fijos de la barra inferior del celular, según el rol. */
+export const ROLE_TABS: Partial<Record<Role, ModuleKey[]>> = {
+  mayordomo: ["inicio", "animales", "produccion", "pasturas"],
+  veterinario: ["inicio", "sanidad", "reproduccion", "animales"],
+  operario: ["inicio", "produccion", "animales", "sanidad"],
+  tecnico: ["inicio", "expediente", "animales", "asistencia"],
+};
+
 export const canSeeModule = (k: ModuleKey, role: Role | null): boolean => {
+  const allowed = role ? ROLE_MODULES[role] : undefined;
+  if (allowed && !allowed.includes(k)) return false;
   const need = REQUIRES[k];
   return !need || (role !== null && can(role, need));
 };

@@ -1,18 +1,29 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { ActivosScreen } from "./Activos";
 import { AdminPanel } from "./AdminPanel";
-import { AsistenciaScreen } from "./Asistencia";
 import { ContabilidadScreen } from "./Contabilidad";
+import { ConsentGate } from "./Datos";
 import { EconomiaScreen } from "./Economia";
+import { CapacitacionScreen, ComunidadScreen, NoticiasScreen, TiendaScreen } from "./Ecosistema";
+import { ExpedienteScreen } from "./Expediente";
+import { ExtensionScreen } from "./Extension";
 import { OnboardingWizard } from "./Onboarding";
 import { PasturasScreen } from "./Pasturas";
 import { PersonalScreen } from "./Personal";
 import { ProduccionScreen } from "./Produccion";
+import { ProyeccionScreen } from "./Proyeccion";
+// Registra los datos de ejemplo completos de la cuenta grande de muestra.
+import "./erpRich";
 import { ReproduccionScreen } from "./Reproduccion";
+import { HAS_ROLE_HOME, RoleHome } from "./RoleHome";
 import { SanidadScreen } from "./Sanidad";
 import { Splash } from "./Splash";
+import { StaffGate } from "./Tecnigan";
+import { TrazabilidadScreen } from "./Trazabilidad";
 import { VentasScreen } from "./Ventas";
 import { AnimalsScreen } from "./animals";
+import { api } from "./lib/api";
 import { isDemoOrg } from "./lib/scope";
 import { canSeeModule } from "./modules";
 import { ModuleProto } from "./proto";
@@ -22,7 +33,9 @@ import { SETUP_MODULES, useSetup } from "./setup";
 import { useApp } from "./state";
 import { SuppliesScreen } from "./supplies";
 
-const SCREENS: Partial<Record<ModuleKey, () => ReactNode>> = {
+const SCREENS: Partial<Record<ModuleKey, (go: (m: ModuleKey) => void) => ReactNode>> = {
+  expediente: (go) => <ExpedienteScreen onModule={go} />,
+  trazabilidad: (go) => <TrazabilidadScreen onModule={go} />,
   animales: () => <AnimalsScreen />,
   compras: () => <SuppliesScreen />,
   configuracion: () => <SettingsScreen />,
@@ -30,17 +43,31 @@ const SCREENS: Partial<Record<ModuleKey, () => ReactNode>> = {
   reproduccion: () => <ReproduccionScreen />,
   sanidad: () => <SanidadScreen />,
   pasturas: () => <PasturasScreen />,
+  proyeccion: () => <ProyeccionScreen />,
   economia: () => <EconomiaScreen />,
-  asistencia: () => <AsistenciaScreen />,
+  asistencia: () => <ExtensionScreen />,
   ventas: () => <VentasScreen />,
   personal: () => <PersonalScreen />,
   activos: () => <ActivosScreen />,
   contabilidad: () => <ContabilidadScreen />,
+  noticias: () => <NoticiasScreen />,
+  capacitacion: () => <CapacitacionScreen />,
+  tienda: () => <TiendaScreen />,
+  comunidad: () => <ComunidadScreen />,
 };
 
 export function App() {
-  const { session, role, acceptInvitation, notify, syncNow, booting } = useApp();
+  const { session, role, acceptInvitation, notify, booting } = useApp();
   const [module, setModule] = useState<ModuleKey>("inicio");
+  /** Cambio de pantalla con transición suave del navegador (View Transitions), si la hay. */
+  const go = useCallback((m: ModuleKey) => {
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setModule(m);
+      return;
+    }
+    doc.startViewTransition(() => flushSync(() => setModule(m)));
+  }, []);
   const [syncOpen, setSyncOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(() =>
     new URLSearchParams(location.search).has("admin"),
@@ -56,9 +83,10 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al cambiar de usuario
   useEffect(() => {
     if (!session) return;
-    let code: string | null = null;
+    // El enlace puede abrirse con la sesión ya iniciada.
+    let code: string | null = new URLSearchParams(location.search).get("invitacion");
     try {
-      code = sessionStorage.getItem("gg.invite");
+      code = sessionStorage.getItem("gg.invite") ?? code;
       sessionStorage.removeItem("gg.invite");
     } catch {
       /* sin almacenamiento de sesión */
@@ -66,14 +94,18 @@ export function App() {
     if (new URLSearchParams(location.search).has("invitacion"))
       history.replaceState(null, "", location.pathname);
     if (!code) return;
-    // Quien se registró con la invitación ya está dentro: no hay nada más que aceptar.
-    if (session.memberships.length === 1 && session.memberships[0]?.role !== "propietario") return;
-    void acceptInvitation(code).then((r) => {
-      if (r.ok) {
-        notify("Invitación aceptada: ya tiene acceso a la nueva ganadería.", "ok");
-        void syncNow();
-      } else notify(r.message, "warn");
-    });
+    // Quien se registró con la invitación ya la usó: la vista previa falla y no se hace nada.
+    const pending = code;
+    void api
+      .previewInvitation(pending)
+      .then(() => acceptInvitation(pending))
+      .then(
+        (r) => {
+          if (r.ok) notify("Invitación aceptada: ya tiene acceso a la nueva ganadería.", "ok");
+          else notify(r.message, "warn");
+        },
+        () => undefined,
+      );
   }, [session?.userId]);
 
   if (booting) return <Splash />;
@@ -88,6 +120,8 @@ export function App() {
       />
     );
   if (session.onboardingPending) return <OnboardingWizard />;
+  // Sin ganaderías: personal del gremio (Secretario Técnico) o una cuenta aún sin invitación.
+  if (session.memberships.length === 0) return <StaffGate />;
 
   // Mientras falte la configuración mínima (finca, área, ubicación y animales) solo se abren
   // Inicio y los módulos que sirven para completarla. La cuenta demostrativa no se bloquea.
@@ -98,22 +132,24 @@ export function App() {
     canSeeModule(module, role) && (!locked || SETUP_MODULES.includes(module)) ? module : "inicio";
 
   return (
-    <Shell
-      module={shown}
-      onModule={setModule}
-      syncOpen={syncOpen}
-      onSyncOpen={setSyncOpen}
-      locked={locked}
-    >
-      {shown === "inicio" ? (
-        <Home
-          onOpenSync={() => setSyncOpen(true)}
-          onModule={setModule}
-          setup={locked ? setup : null}
-        />
-      ) : (
-        (SCREENS[shown] ?? (() => <ModuleProto module={shown} />))()
-      )}
-    </Shell>
+    <>
+      {/* Protocolo de datos: la autorización se pide antes de seguir registrando. */}
+      <ConsentGate />
+      <Shell
+        module={shown}
+        onModule={go}
+        syncOpen={syncOpen}
+        onSyncOpen={setSyncOpen}
+        locked={locked}
+      >
+        {shown === "inicio" && !locked && role && HAS_ROLE_HOME.includes(role) ? (
+          <RoleHome onOpenSync={() => setSyncOpen(true)} onModule={go} />
+        ) : shown === "inicio" ? (
+          <Home onOpenSync={() => setSyncOpen(true)} onModule={go} setup={locked ? setup : null} />
+        ) : (
+          (SCREENS[shown] ?? (() => <ModuleProto module={shown} />))(go)
+        )}
+      </Shell>
+    </>
   );
 }

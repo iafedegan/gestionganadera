@@ -2,22 +2,43 @@ import { existsSync } from "node:fs";
 import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import {
+  type AiConfigDto,
+  AiConfigInput,
   AssistantRequest,
+  AulaQuizAnswers,
+  AvatarInput,
+  CommunityPostCreate,
+  CommunityReplyCreate,
+  CommunityTopic,
+  DEFAULT_GEMINI_MODEL,
+  DataConsentInput,
+  DataRequestInput,
   DemoLoginRequest,
   ErrorCodes,
   FarmCreate,
   FarmProfile,
   FarmUpdate,
+  FieldVerificationCreate,
+  ForestCheckRequest,
   InvitationCreate,
   LoginRequest,
   OnboardingRequest,
   PushRequest,
+  RecommendationCreate,
+  RecommendationUpdate,
+  RecommendationVerify,
   RegisterInvitedRequest,
   RegisterRequest,
+  TechCaseCreate,
+  TechMessageCreate,
+  UrgentAlertCreate,
+  UrgentMessageCreate,
+  VetAdd,
 } from "@ganaderia/contracts";
 import { can } from "@ganaderia/domain";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
+import { checkGemini, geminiAsk, open as openKey, orgAi, seal } from "./aiKey.js";
 import {
   type AskFn,
   DAILY_LIMIT,
@@ -27,6 +48,7 @@ import {
   farmContext,
   recordTokens,
   takeQuota,
+  urgentReason,
 } from "./assistant.js";
 import { appendAudit, verifyAuditChain } from "./audit.js";
 import {
@@ -43,19 +65,69 @@ import {
   resolveSession,
   toSessionDto,
 } from "./auth.js";
+import { clearDirect, directMedia, listContacts, listDirect, sendDirect } from "./chats.js";
+import {
+  createPost,
+  createReply,
+  getThread,
+  hideOwn,
+  listPosts,
+  report as reportContent,
+} from "./community.js";
+import { addRequest, exportData, getConsent, listRequests, saveConsent } from "./datos.js";
 import type { Db } from "./db.js";
-import { DemoRateLimit, ensureDemo } from "./demo.js";
-import { DEMO_SPECS, demoSpec } from "./demoData.js";
+import { DemoRateLimit, ensureDemo, ensureDemoRole, ensureDemoStaff } from "./demo.js";
+import {
+  DEMO_ROLES,
+  DEMO_SPECS,
+  DEMO_STAFF,
+  DEMO_VETS,
+  demoRoleSpec,
+  demoSpec,
+  demoStaffSpec,
+  demoVetSpec,
+} from "./demoData.js";
+import { type Aula, AulaError, type Ecosistema, type KnowledgeHit } from "./ecosistema.js";
+import {
+  type Fail,
+  accessTo,
+  addMessage,
+  caseOrg,
+  closeCase,
+  createCase,
+  createRecommendation,
+  createVerification,
+  getThread as getCaseThread,
+  getStaff,
+  orgSummary,
+  recoOrg,
+  setRecommendationStatus,
+  staffInbox,
+  verifyRecommendation,
+} from "./extension.js";
 import { isPlatformAdmin, platformOverview } from "./platformAdmin.js";
 import { createFarm, listFarms, pull, push, updateFarm } from "./sync.js";
 import {
   acceptInvitation,
+  addVet,
   createInvitation,
   getTeam,
+  listVets,
   previewInvitation,
   removeMember,
   revokeInvitation,
 } from "./team.js";
+import { latestChecks, runCheck } from "./trazabilidad.js";
+import {
+  ackUrgent,
+  addUrgentMessage,
+  createUrgent,
+  listMessages,
+  listMyUrgent,
+  listUrgent,
+  urgentMedia,
+  urgentTeam,
+} from "./urgent.js";
 
 const COOKIE = "sid";
 
@@ -76,8 +148,39 @@ export interface AppOptions {
   appDir?: string;
   /** Permite entrar a las cuentas de muestra sin contraseña (selector de la pantalla de ingreso). */
   demo?: boolean;
+  /** Fuente de la capa de bosque (inyectable en pruebas). */
+  forestFetch?: typeof fetch;
   /** Llamada al modelo del asistente. Por defecto usa ANTHROPIC_API_KEY; en pruebas se inyecta. */
   ask?: AskFn | null;
+  /** Llamadas a Google Gemini (inyectable en pruebas). */
+  geminiFetch?: typeof fetch;
+  /** Las cuentas de muestra pueden guardar su clave de IA. Nunca en un servidor público. */
+  demoSecrets?: boolean;
+  /**
+   * Conectores del ecosistema FEDEGÁN 5.0 (noticias, cursos, tienda, conocimiento del gremio).
+   * Sin conector, esas rutas responden «no disponible» y el asistente usa solo la finca.
+   */
+  ecosistema?: Ecosistema | null;
+}
+
+/** Límite simple por usuario para publicar en la comunidad: evita ráfagas y spam. */
+class PostLimit {
+  private hits = new Map<string, number[]>();
+  constructor(
+    private readonly max = 12,
+    private readonly windowMs = 10 * 60_000,
+  ) {}
+  take(key: string, now = Date.now()): boolean {
+    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    if (recent.length >= this.max) {
+      this.hits.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    if (this.hits.size > 5000) this.hits.delete(this.hits.keys().next().value as string);
+    return true;
+  }
 }
 
 /** Caché de estáticos: los archivos con huella son inmutables; el resto siempre se revalida. */
@@ -167,7 +270,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get("/v1/demo/users", async (_req, reply) => {
     if (!opts.demo)
       return reply.code(404).send({ error: "NO_ENCONTRADO", message: "No disponible." });
-    return DEMO_SPECS.map(({ key, label, description }) => ({ key, label, description }));
+    const list = (items: { key: string; label: string; description: string }[], group: string) =>
+      items.map(({ key, label, description }) => ({ key, label, description, group }));
+    return [
+      ...list(DEMO_ROLES, "Por rol en la finca"),
+      ...list(DEMO_SPECS, "Propietario, según su ganadería"),
+      ...list(DEMO_VETS, "Veterinaria que recibe urgencias"),
+      ...list(DEMO_STAFF, "Gremio"),
+    ];
   });
 
   app.post("/v1/demo/login", async (req, reply) => {
@@ -175,7 +285,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return reply.code(404).send({ error: "NO_ENCONTRADO", message: "No disponible." });
     const body = DemoLoginRequest.safeParse(req.body);
     const spec = body.success ? demoSpec(body.data.key) : undefined;
-    if (!spec)
+    const staffSpec = body.success ? demoStaffSpec(body.data.key) : undefined;
+    const roleSpec = body.success ? demoRoleSpec(body.data.key) : undefined;
+    const vetSpec = body.success ? demoVetSpec(body.data.key) : undefined;
+    if (!spec && !staffSpec && !roleSpec && !vetSpec)
       return reply
         .code(400)
         .send({ error: "VALIDACION", message: "Esa cuenta de muestra no existe." });
@@ -186,7 +299,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       });
     }
     try {
-      const { userId } = await ensureDemo(db, spec);
+      const { userId } = spec
+        ? await ensureDemo(db, spec)
+        : roleSpec
+          ? await ensureDemoRole(db, demoSpec("completo") as NonNullable<typeof spec>, roleSpec)
+          : vetSpec
+            ? await ensureDemoRole(db, demoSpec(vetSpec.org) as NonNullable<typeof spec>, vetSpec)
+            : await ensureDemoStaff(db, staffSpec as NonNullable<typeof staffSpec>);
       const s = await openDemoSession(db, userId, req.headers["user-agent"]);
       reply.setCookie(COOKIE, s.token, {
         httpOnly: true,
@@ -330,6 +449,29 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const a = teamGuard(req, reply, q.data.organizationId);
     if (!a) return reply;
     return getTeam(db, q.data.organizationId, a.user.id);
+  });
+
+  app.get("/v1/team/veterinarios", { preHandler: requireSession }, async (req, reply) => {
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success)
+      return reply.code(400).send({ error: "VALIDACION", message: "Organización requerida." });
+    const a = teamGuard(req, reply, q.data.organizationId);
+    if (!a) return reply;
+    return { items: await listVets(db, a.user, q.data.organizationId) };
+  });
+
+  app.post("/v1/team/veterinarios", { preHandler: requireSession }, async (req, reply) => {
+    const body = VetAdd.safeParse(req.body);
+    if (!body.success)
+      return reply.code(400).send({ error: "VALIDACION", message: "Datos inválidos." });
+    const a = teamGuard(req, reply, body.data.organizationId);
+    if (!a) return reply;
+    if (!(await addVet(db, a.user, body.data)))
+      return reply.code(400).send({
+        error: "NO_PERMITIDO",
+        message: "Esa persona ya está en su equipo o no es veterinaria.",
+      });
+    return reply.code(201).send({ ok: true });
   });
 
   app.post("/v1/team/invitations", { preHandler: requireSession }, async (req, reply) => {
@@ -509,17 +651,823 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+  // Asistente del servidor: la clave vive en las variables del entorno (p. ej. en Vercel).
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const ask =
     opts.ask !== undefined
       ? opts.ask
-      : process.env.ANTHROPIC_API_KEY
-        ? claudeAsk(process.env.ANTHROPIC_API_KEY)
-        : null;
+      : geminiKey
+        ? geminiAsk(
+            geminiKey,
+            process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+            opts.geminiFetch,
+          )
+        : process.env.ANTHROPIC_API_KEY
+          ? claudeAsk(process.env.ANTHROPIC_API_KEY)
+          : null;
 
-  app.get("/v1/assistant/status", { preHandler: requireSession }, async () => ({
-    enabled: ask !== null,
-    dailyLimit: DAILY_LIMIT,
-  }));
+  const eco = opts.ecosistema ?? null;
+  const postLimit = new PostLimit();
+
+  /* ───── Ecosistema FEDEGÁN 5.0: contenido que vive en otras plataformas del gremio ───── */
+
+  async function fromEco<T>(reply: FastifyReply, load: (e: Ecosistema) => Promise<T>) {
+    if (!eco)
+      return reply.code(503).send({
+        error: ErrorCodes.SERVICIO_EXTERNO,
+        message: "Este servicio del ecosistema no está conectado en este servidor.",
+      });
+    try {
+      return await load(eco);
+    } catch (err) {
+      reply.log.warn(err, "ecosistema");
+      return reply.code(502).send({
+        error: ErrorCodes.SERVICIO_EXTERNO,
+        message: "El servicio no respondió. Intente de nuevo en un momento.",
+      });
+    }
+  }
+
+  app.get("/v1/ecosistema/noticias", { preHandler: requireSession }, (_req, reply) =>
+    fromEco(reply, async (e) => ({ items: await e.news() })),
+  );
+  app.get("/v1/ecosistema/cursos", { preHandler: requireSession }, (_req, reply) =>
+    fromEco(reply, async (e) => ({
+      // «enrollable»: el servidor puede inscribir y llevar el avance en la Escuela (hay clave de aliado).
+      items: (await e.courses()).map((c) => (e.aula ? { ...c, enrollable: true } : c)),
+    })),
+  );
+
+  /* ───── Aula: estudiar los cursos de la Escuela dentro de la app ───── */
+
+  /** El servidor llama a la Escuela con la clave de aliado; el celular nunca la ve. */
+  async function fromAula<T>(reply: FastifyReply, load: (aula: Aula) => Promise<T>) {
+    const aula = eco?.aula;
+    if (!aula)
+      return reply.code(503).send({
+        error: ErrorCodes.SERVICIO_EXTERNO,
+        message: "Estudiar dentro de la app todavía no está disponible. Use el enlace al curso.",
+      });
+    try {
+      return await load(aula);
+    } catch (err) {
+      if (err instanceof AulaError) {
+        if (err.status === 404)
+          return reply.code(404).send({
+            error: ErrorCodes.AULA_NO_EXISTE,
+            message: "Ese curso o lección ya no está disponible.",
+          });
+        if (err.status === 403)
+          return reply.code(403).send({
+            error: ErrorCodes.AULA_SIN_INSCRIPCION,
+            message: "Inscríbase al curso para continuar.",
+          });
+        if (err.status === 400)
+          return reply.code(400).send({
+            error: ErrorCodes.VALIDACION,
+            message: err.message || "No se pudo completar la acción.",
+          });
+      }
+      reply.log.warn(err, "aula");
+      return reply.code(502).send({
+        error: ErrorCodes.SERVICIO_EXTERNO,
+        message: "La Escuela Virtual no respondió. Intente de nuevo en un momento.",
+      });
+    }
+  }
+  const courseParam = z.object({ slug: z.string().regex(/^[a-z0-9-]{2,100}$/) });
+  const lessonParam = courseParam.extend({ lesson: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) });
+  const invalid = (reply: FastifyReply) =>
+    reply.code(400).send({ error: ErrorCodes.VALIDACION, message: "Dirección no válida." });
+  const learnerName = (u: { displayName: string; email: string }) =>
+    u.displayName.trim().length >= 3 ? u.displayName.trim() : (u.email.split("@")[0] ?? "Ganadero");
+
+  app.get("/v1/ecosistema/cursos/:slug", { preHandler: requireSession }, (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = courseParam.safeParse(req.params);
+    if (!p.success) return invalid(reply);
+    return fromAula(reply, (aula) => aula.detail(p.data.slug, a.user.id));
+  });
+  app.post(
+    "/v1/ecosistema/cursos/:slug/inscripcion",
+    { preHandler: requireSession },
+    (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = courseParam.safeParse(req.params);
+      if (!p.success) return invalid(reply);
+      return fromAula(reply, async (aula) => {
+        await aula.enroll(p.data.slug, a.user.id, learnerName(a.user));
+        return aula.detail(p.data.slug, a.user.id);
+      });
+    },
+  );
+  app.post(
+    "/v1/ecosistema/cursos/:slug/lecciones/:lesson/completar",
+    { preHandler: requireSession },
+    (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = lessonParam.safeParse(req.params);
+      if (!p.success) return invalid(reply);
+      return fromAula(reply, (aula) => aula.complete(p.data.slug, p.data.lesson, a.user.id));
+    },
+  );
+  app.get(
+    "/v1/ecosistema/cursos/:slug/lecciones/:lesson/evaluacion",
+    { preHandler: requireSession },
+    (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = lessonParam.safeParse(req.params);
+      if (!p.success) return invalid(reply);
+      return fromAula(reply, (aula) => aula.quiz(p.data.slug, p.data.lesson, a.user.id));
+    },
+  );
+  app.post(
+    "/v1/ecosistema/cursos/:slug/lecciones/:lesson/evaluacion",
+    { preHandler: requireSession },
+    (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = lessonParam.safeParse(req.params);
+      const b = AulaQuizAnswers.safeParse(req.body);
+      if (!p.success || !b.success)
+        return reply
+          .code(400)
+          .send({ error: ErrorCodes.VALIDACION, message: "Responda todas las preguntas." });
+      return fromAula(reply, (aula) =>
+        aula.submitQuiz(p.data.slug, p.data.lesson, a.user.id, b.data.answers),
+      );
+    },
+  );
+  app.get("/v1/ecosistema/mis-cursos", { preHandler: requireSession }, (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return fromAula(reply, async (aula) => ({ items: await aula.mine(a.user.id) }));
+  });
+  app.get("/v1/ecosistema/tienda/categorias", { preHandler: requireSession }, (_req, reply) =>
+    fromEco(reply, async (e) => ({ items: await e.storeCategories() })),
+  );
+  const catalogQuery = z.object({
+    categoria: z
+      .string()
+      .regex(/^[a-z-]{2,40}$/)
+      .optional(),
+  });
+  app.get("/v1/ecosistema/tienda/catalogo", { preHandler: requireSession }, (req, reply) => {
+    const q = catalogQuery.safeParse(req.query);
+    if (!q.success)
+      return reply
+        .code(400)
+        .send({ error: ErrorCodes.VALIDACION, message: "Categoría no válida." });
+    return fromEco(reply, (e) => e.storeCatalog(q.data.categoria));
+  });
+  const storeQuery = z.object({ q: z.string().trim().min(2).max(80) });
+  app.get("/v1/ecosistema/tienda", { preHandler: requireSession }, (req, reply) => {
+    const q = storeQuery.safeParse(req.query);
+    if (!q.success)
+      return reply
+        .code(400)
+        .send({ error: ErrorCodes.VALIDACION, message: "Escriba al menos dos letras." });
+    return fromEco(reply, (e) => e.storeSearch(q.data.q));
+  });
+
+  /* ───── Protocolo de datos del productor (Plan CTeI 2026–2030, §6.2.6) ───── */
+
+  app.get("/v1/me/consentimiento", { preHandler: requireSession }, (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return getConsent(db, a.user.id);
+  });
+  app.put("/v1/me/consentimiento", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = DataConsentInput.safeParse(req.body);
+    if (!b.success)
+      return reply.code(400).send({ error: ErrorCodes.VALIDACION, message: "Datos inválidos." });
+    const r = await saveConsent(db, a.user.id, b.data);
+    if ("error" in r)
+      return reply.code(409).send({
+        error: ErrorCodes.VALIDACION,
+        message: "El texto de autorización cambió. Recargue la aplicación y léalo de nuevo.",
+      });
+    return r;
+  });
+  app.put("/v1/me/avatar", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = AvatarInput.safeParse(req.body);
+    if (!b.success)
+      return reply
+        .code(400)
+        .send({ error: ErrorCodes.VALIDACION, message: "La foto no es válida o pesa demasiado." });
+    // Las cuentas de muestra son públicas: su foto no se guarda en el servidor.
+    if (a.user.email.endsWith("@demo.ganaderia.local"))
+      return reply.code(403).send({
+        error: ErrorCodes.PERMISO_DENEGADO,
+        message: "En las cuentas de muestra la foto se guarda solo en este dispositivo.",
+      });
+    await db.admin((q) =>
+      q("UPDATE app_user SET avatar = $2 WHERE id = $1", [a.user.id, b.data.image]),
+    );
+    return toSessionDto({ ...a.user, avatar: b.data.image }, a.memberships);
+  });
+  app.get("/v1/me/datos", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const data = await exportData(db, a.user, a.memberships);
+    const day = new Date().toISOString().slice(0, 10);
+    return reply
+      .header("Content-Disposition", `attachment; filename="mis-datos-${day}.json"`)
+      .header("Cache-Control", "no-store")
+      .send(data);
+  });
+  app.get("/v1/me/solicitudes", { preHandler: requireSession }, async (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return { items: await listRequests(db, a.user.id) };
+  });
+  app.post("/v1/me/solicitudes", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = DataRequestInput.safeParse(req.body);
+    if (!b.success)
+      return reply.code(400).send({
+        error: ErrorCodes.VALIDACION,
+        message: b.error.issues[0]?.message ?? "Datos inválidos.",
+      });
+    const r = await addRequest(db, a.user.id, b.data);
+    if ("error" in r)
+      return reply.code(429).send({
+        error: ErrorCodes.LIMITE_DIARIO,
+        message: "Ya envió varias solicitudes hoy. Le responderemos pronto.",
+      });
+    return reply.code(201).send(r);
+  });
+
+  /* ───── Extensión híbrida con adopción verificada (Plan CTeI 2026–2030, §6.1.1) ───── */
+
+  const FAIL: Record<Fail["error"], { code: number; error: string; message: string }> = {
+    SIN_ACCESO: {
+      code: 403,
+      error: ErrorCodes.SIN_ACCESO,
+      message: "No tiene acceso a esta ganadería.",
+    },
+    NO_EXISTE: { code: 404, error: ErrorCodes.NO_ENCONTRADO, message: "Ya no está disponible." },
+    COMPARTIR_REQUERIDO: {
+      code: 409,
+      error: ErrorCodes.COMPARTIR_REQUERIDO,
+      message:
+        "Para consultar al Secretario Técnico, autorice compartir el expediente de su finca.",
+    },
+    ESTADO: {
+      code: 409,
+      error: ErrorCodes.VALIDACION,
+      message: "La recomendación no está en un estado que permita ese cambio.",
+    },
+  };
+  const fail = (reply: FastifyReply, f: Fail) => {
+    const e = FAIL[f.error];
+    return reply.code(e.code).send({ error: e.error, message: e.message });
+  };
+  const isFail = (v: unknown): v is Fail =>
+    typeof v === "object" && v !== null && "error" in v && typeof (v as Fail).error === "string";
+  const bad = (reply: FastifyReply, message = "Datos inválidos.") =>
+    reply.code(400).send({ error: ErrorCodes.VALIDACION, message });
+  const isMember = (a: NonNullable<FastifyRequest["auth"]>, orgId: string) =>
+    a.memberships.some((m) => m.organizationId === orgId);
+
+  app.get("/v1/extension", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success) return bad(reply);
+    if (!isMember(a, q.data.organizationId)) return fail(reply, { error: "SIN_ACCESO" });
+    return orgSummary(db, q.data.organizationId);
+  });
+
+  app.post("/v1/extension/consultas", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = TechCaseCreate.safeParse(req.body);
+    if (!b.success) return bad(reply, b.error.issues[0]?.message);
+    if (!isMember(a, b.data.organizationId)) return fail(reply, { error: "SIN_ACCESO" });
+    const r = await createCase(db, a.user.id, b.data);
+    if ("error" in r && r.error === "LIMITE")
+      return reply.code(429).send({
+        error: ErrorCodes.LIMITE_DIARIO,
+        message: "Su ganadería ya envió muchas consultas hoy. Intente mañana.",
+      });
+    if (isFail(r)) return fail(reply, r);
+    return reply.code(201).send(r);
+  });
+
+  /** Acceso a la consulta: miembro de la ganadería o Secretario Técnico autorizado de su región. */
+  async function caseAccess(req: FastifyRequest, id: string) {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const orgId = await caseOrg(db, id);
+    if (!orgId) return { error: "NO_EXISTE" } as Fail;
+    return accessTo(db, a.user, a.memberships, orgId);
+  }
+  const idParam2 = z.object({ id: z.string().uuid() });
+
+  app.get("/v1/extension/consultas/:id", { preHandler: requireSession }, async (req, reply) => {
+    const p = idParam2.safeParse(req.params);
+    if (!p.success) return bad(reply);
+    const acc = await caseAccess(req, p.data.id);
+    if (isFail(acc)) return fail(reply, acc);
+    return getCaseThread(db, p.data.id);
+  });
+
+  app.post(
+    "/v1/extension/consultas/:id/mensajes",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = idParam2.safeParse(req.params);
+      const b = TechMessageCreate.safeParse(req.body);
+      if (!p.success || !b.success) return bad(reply, b.error?.issues[0]?.message);
+      const acc = await caseAccess(req, p.data.id);
+      if (isFail(acc)) return fail(reply, acc);
+      const r = await addMessage(db, p.data.id, a.user.id, acc.kind === "staff", b.data.body);
+      return isFail(r) ? fail(reply, r) : r;
+    },
+  );
+
+  app.post(
+    "/v1/extension/consultas/:id/cerrar",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const p = idParam2.safeParse(req.params);
+      if (!p.success) return bad(reply);
+      const acc = await caseAccess(req, p.data.id);
+      if (isFail(acc)) return fail(reply, acc);
+      await closeCase(db, p.data.id);
+      return getCaseThread(db, p.data.id);
+    },
+  );
+
+  app.post("/v1/extension/recomendaciones", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = RecommendationCreate.safeParse(req.body);
+    if (!b.success) return bad(reply, b.error.issues[0]?.message);
+    const acc = await accessTo(db, a.user, a.memberships, b.data.organizationId);
+    if (isFail(acc)) return fail(reply, acc);
+    // Las recomendaciones técnicas las entrega el Secretario Técnico.
+    if (acc.kind !== "staff") return fail(reply, { error: "SIN_ACCESO" });
+    const r = await createRecommendation(db, a.user.id, b.data);
+    return isFail(r) ? fail(reply, r) : reply.code(201).send(r);
+  });
+
+  app.patch(
+    "/v1/extension/recomendaciones/:id",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = idParam2.safeParse(req.params);
+      const b = RecommendationUpdate.safeParse(req.body);
+      if (!p.success || !b.success) return bad(reply);
+      const orgId = await recoOrg(db, p.data.id);
+      if (!orgId) return fail(reply, { error: "NO_EXISTE" });
+      // El estado de adopción lo declara la ganadería, no el técnico.
+      if (!isMember(a, orgId)) return fail(reply, { error: "SIN_ACCESO" });
+      const r = await setRecommendationStatus(db, p.data.id, b.data.status);
+      return isFail(r) ? fail(reply, r) : r;
+    },
+  );
+
+  app.post(
+    "/v1/extension/recomendaciones/:id/verificar",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = idParam2.safeParse(req.params);
+      const b = RecommendationVerify.safeParse(req.body ?? {});
+      if (!p.success || !b.success) return bad(reply);
+      const orgId = await recoOrg(db, p.data.id);
+      if (!orgId) return fail(reply, { error: "NO_EXISTE" });
+      const acc = await accessTo(db, a.user, a.memberships, orgId);
+      if (isFail(acc)) return fail(reply, acc);
+      // La verificación en finca la hace el técnico, nunca la misma ganadería.
+      if (acc.kind !== "staff") return fail(reply, { error: "SIN_ACCESO" });
+      const r = await verifyRecommendation(db, p.data.id, a.user.id, b.data.note);
+      return isFail(r) ? fail(reply, r) : r;
+    },
+  );
+
+  app.get("/v1/gremio/yo", { preHandler: requireSession }, async (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return { staff: await getStaff(db, a.user.id) };
+  });
+
+  app.get("/v1/gremio/bandeja", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const staff = await getStaff(db, a.user.id);
+    if (!staff) return fail(reply, { error: "SIN_ACCESO" });
+    return staffInbox(db, staff);
+  });
+
+  app.post("/v1/gremio/verificaciones", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = FieldVerificationCreate.safeParse(req.body);
+    if (!b.success) return bad(reply);
+    const acc = await accessTo(db, a.user, a.memberships, b.data.organizationId);
+    if (isFail(acc)) return fail(reply, acc);
+    if (acc.kind !== "staff") return fail(reply, { error: "SIN_ACCESO" });
+    const r = await createVerification(db, a.user.id, b.data);
+    return isFail(r) ? fail(reply, r) : reply.code(201).send(r);
+  });
+
+  /* ───── Trazabilidad libre de deforestación (Ley 2585 de 2026; Reglamento (UE) 2023/1115) ───── */
+
+  app.get("/v1/trazabilidad", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success) return bad(reply);
+    if (!isMember(a, q.data.organizationId)) return fail(reply, { error: "SIN_ACCESO" });
+    return { items: await latestChecks(db, q.data.organizationId) };
+  });
+
+  app.post("/v1/trazabilidad/bosque", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = ForestCheckRequest.safeParse(req.body);
+    if (!b.success) return bad(reply, "El lindero no es válido o está fuera de Colombia.");
+    if (!isMember(a, b.data.organizationId)) return fail(reply, { error: "SIN_ACCESO" });
+    try {
+      const r = await runCheck(
+        db,
+        a.user.id,
+        b.data,
+        opts.forestFetch ? { fetch: opts.forestFetch } : {},
+      );
+      if ("error" in r) {
+        if (r.error === "NO_EXISTE") return fail(reply, { error: "NO_EXISTE" });
+        if (r.error === "AREA")
+          return bad(reply, "El lindero es demasiado grande para revisarlo de una vez.");
+        return reply.code(429).send({
+          error: ErrorCodes.LIMITE_DIARIO,
+          message: "Ya hizo muchas revisiones hoy. Intente mañana.",
+        });
+      }
+      return reply.code(201).send(r);
+    } catch (err) {
+      reply.log.warn(err, "bosque");
+      return reply.code(502).send({
+        error: ErrorCodes.SERVICIO_EXTERNO,
+        message: "La capa de bosque de Global Forest Watch no respondió. Intente en un momento.",
+      });
+    }
+  });
+
+  /* ───── Comunidad de productores ───── */
+
+  const listQuery = z.object({
+    topic: CommunityTopic.optional(),
+    before: z.string().datetime().optional(),
+    q: z.string().trim().min(2).max(80).optional(),
+  });
+  const idParam = z.object({ id: z.string().uuid() });
+  const targetParam = z.object({ kind: z.enum(["post", "reply"]), id: z.string().uuid() });
+  const notFound = (reply: FastifyReply) =>
+    reply.code(404).send({
+      error: ErrorCodes.PUBLICACION_NO_EXISTE,
+      message: "La publicación ya no está disponible.",
+    });
+  const tooFast = (reply: FastifyReply) =>
+    reply.code(429).send({
+      error: ErrorCodes.LIMITE_DIARIO,
+      message: "Está publicando muy seguido. Espere unos minutos.",
+    });
+
+  app.get("/v1/comunidad", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = listQuery.safeParse(req.query);
+    if (!q.success)
+      return reply.code(400).send({ error: ErrorCodes.VALIDACION, message: "Filtro no válido." });
+    return listPosts(db, a.user.id, {
+      ...(q.data.topic ? { topic: q.data.topic } : {}),
+      ...(q.data.before ? { before: q.data.before } : {}),
+      ...(q.data.q ? { q: q.data.q } : {}),
+    });
+  });
+
+  app.get("/v1/comunidad/:id", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return notFound(reply);
+    return (await getThread(db, a.user.id, p.data.id)) ?? notFound(reply);
+  });
+
+  app.post("/v1/comunidad", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const body = CommunityPostCreate.safeParse(req.body);
+    if (!body.success)
+      return reply.code(400).send({
+        error: ErrorCodes.VALIDACION,
+        message: "Escriba un título (5 a 140 letras) y un mensaje (10 a 4.000 letras).",
+      });
+    if (!postLimit.take(a.user.id)) return tooFast(reply);
+    const orgs = a.memberships.map((m) => m.organizationId);
+    return reply.code(201).send(await createPost(db, a.user.id, orgs, body.data));
+  });
+
+  app.post("/v1/comunidad/:id/respuestas", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = idParam.safeParse(req.params);
+    const body = CommunityReplyCreate.safeParse(req.body);
+    if (!p.success) return notFound(reply);
+    if (!body.success)
+      return reply
+        .code(400)
+        .send({ error: ErrorCodes.VALIDACION, message: "Escriba una respuesta más completa." });
+    if (!postLimit.take(a.user.id)) return tooFast(reply);
+    const r = await createReply(db, a.user.id, p.data.id, body.data);
+    return r ? reply.code(201).send(r) : notFound(reply);
+  });
+
+  app.delete("/v1/comunidad/:kind/:id", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = targetParam.safeParse(req.params);
+    if (!p.success || !(await hideOwn(db, a.user.id, p.data.kind, p.data.id)))
+      return notFound(reply);
+    return { ok: true };
+  });
+
+  app.post(
+    "/v1/comunidad/:kind/:id/reporte",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = targetParam.safeParse(req.params);
+      if (!p.success) return notFound(reply);
+      const r = await reportContent(db, a.user.id, p.data.kind, p.data.id);
+      return r ?? notFound(reply);
+    },
+  );
+
+  app.get("/v1/urgencias", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success || !a.memberships.some((m) => m.organizationId === q.data.organizationId))
+      return reply
+        .code(403)
+        .send({ error: ErrorCodes.PERMISO_DENEGADO, message: "Sin acceso a la organización." });
+    return { items: await listUrgent(db, a.user.id, a.memberships, q.data.organizationId) };
+  });
+
+  // Todas las ganaderías de la persona: así llega aunque su app no sepa aún que la agregaron.
+  app.get("/v1/urgencias/mias", { preHandler: requireSession }, async (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return {
+      items: await listMyUrgent(db, a.user.id, a.memberships),
+      organizations: [...new Set(a.memberships.map((m) => m.organizationId))],
+    };
+  });
+
+  app.get("/v1/urgencias/equipo", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success || !a.memberships.some((m) => m.organizationId === q.data.organizationId))
+      return reply
+        .code(403)
+        .send({ error: ErrorCodes.PERMISO_DENEGADO, message: "Sin acceso a la organización." });
+    return { team: await urgentTeam(db, q.data.organizationId) };
+  });
+
+  app.post("/v1/urgencias", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const b = UrgentAlertCreate.safeParse(req.body);
+    if (!b.success)
+      return reply.code(400).send({ error: ErrorCodes.VALIDACION, message: "Datos inválidos." });
+    if (!a.memberships.some((m) => m.organizationId === b.data.organizationId))
+      return reply
+        .code(403)
+        .send({ error: ErrorCodes.PERMISO_DENEGADO, message: "Sin acceso a la organización." });
+    const r = await createUrgent(db, a.user.id, a.memberships, b.data);
+    if ("error" in r)
+      return r.error === "LIMITE"
+        ? reply.code(429).send({
+            error: ErrorCodes.LIMITE_DIARIO,
+            message: "Ya se enviaron muchos avisos hoy. Llame directamente.",
+          })
+        : reply.code(404).send({ error: "NO_EXISTE", message: "La finca no existe." });
+    return reply.code(201).send(r);
+  });
+
+  app.post("/v1/urgencias/:id/atender", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = z.object({ id: z.string().uuid() }).safeParse(req.params);
+    if (!p.success) return reply.code(404).send({ error: "NO_EXISTE", message: "No existe." });
+    const r = await ackUrgent(db, p.data.id, a.user.id, a.memberships);
+    if ("error" in r)
+      return reply
+        .code(r.error === "NO_EXISTE" ? 404 : 403)
+        .send({ error: r.error, message: "No puede atender este aviso." });
+    return r;
+  });
+
+  /** Entrega una foto o video; el iPhone pide los videos por tramos. */
+  function sendMedia(req: FastifyRequest, reply: FastifyReply, r: { type: string; data: Buffer }) {
+    reply
+      .type(r.type)
+      .header("content-disposition", "inline")
+      .header("content-security-policy", "sandbox")
+      .header("accept-ranges", "bytes");
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+    if (!range || (!range[1] && !range[2])) return reply.send(r.data);
+    const size = r.data.length;
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end || start >= size)
+      return reply.code(416).header("content-range", `bytes */${size}`).send();
+    return reply
+      .code(206)
+      .header("content-range", `bytes ${start}-${end}/${size}`)
+      .send(r.data.subarray(start, end + 1));
+  }
+
+  const chatCode = { NO_EXISTE: 404, SIN_ACCESO: 403, SIN_CONFIRMAR: 409, LIMITE: 429 } as const;
+  const chatText = {
+    NO_EXISTE: "No existe.",
+    SIN_ACCESO: "Sin acceso a este chat.",
+    SIN_CONFIRMAR: "El chat se abre cuando el veterinario confirma.",
+    LIMITE: "Este chat llegó a su límite.",
+  } as const;
+  const chatFail = (reply: FastifyReply, e: keyof typeof chatCode) =>
+    reply.code(chatCode[e]).send({ error: e, message: chatText[e] });
+  const alertId = z.object({ id: z.string().uuid() });
+
+  app.get("/v1/urgencias/:id/mensajes", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = alertId.safeParse(req.params);
+    if (!p.success) return chatFail(reply, "NO_EXISTE");
+    const r = await listMessages(db, p.data.id, a.user.id, a.memberships);
+    return "error" in r ? chatFail(reply, r.error) : { items: r };
+  });
+
+  app.post(
+    "/v1/urgencias/:id/mensajes",
+    { preHandler: requireSession, bodyLimit: 4_300_000 },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = alertId.safeParse(req.params);
+      const b = UrgentMessageCreate.safeParse(req.body);
+      if (!p.success) return chatFail(reply, "NO_EXISTE");
+      if (!b.success)
+        return reply.code(400).send({
+          error: ErrorCodes.VALIDACION,
+          message: "Archivo no admitido o demasiado grande (máximo 3 MB).",
+        });
+      const r = await addUrgentMessage(db, p.data.id, a.user.id, a.memberships, b.data);
+      return "error" in r ? chatFail(reply, r.error) : reply.code(201).send(r);
+    },
+  );
+
+  app.get(
+    "/v1/urgencias/:id/mensajes/:mid/archivo",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = z.object({ id: z.string().uuid(), mid: z.string().uuid() }).safeParse(req.params);
+      if (!p.success) return chatFail(reply, "NO_EXISTE");
+      const r = await urgentMedia(db, p.data.id, p.data.mid, a.user.id, a.memberships);
+      if ("error" in r) return chatFail(reply, r.error);
+      return sendMedia(req, reply, r);
+    },
+  );
+
+  /* ───── Chats entre personas del equipo ───── */
+  app.get("/v1/chats", { preHandler: requireSession }, async (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    return { items: await listContacts(db, a.user.id, a.memberships) };
+  });
+
+  const person = z.object({ userId: z.string().uuid() });
+
+  app.get("/v1/chats/:userId/mensajes", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = person.safeParse(req.params);
+    if (!p.success) return chatFail(reply, "NO_EXISTE");
+    const r = await listDirect(db, a.user.id, a.memberships, p.data.userId);
+    return "error" in r ? chatFail(reply, r.error) : { items: r };
+  });
+
+  app.post(
+    "/v1/chats/:userId/mensajes",
+    { preHandler: requireSession, bodyLimit: 4_300_000 },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = person.safeParse(req.params);
+      const b = UrgentMessageCreate.safeParse(req.body);
+      if (!p.success) return chatFail(reply, "NO_EXISTE");
+      if (!b.success)
+        return reply.code(400).send({
+          error: ErrorCodes.VALIDACION,
+          message: "Archivo no admitido o demasiado grande (máximo 3 MB).",
+        });
+      const r = await sendDirect(db, a.user.id, a.memberships, p.data.userId, b.data);
+      return "error" in r ? chatFail(reply, r.error) : reply.code(201).send(r);
+    },
+  );
+
+  app.delete("/v1/chats/:userId", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const p = person.safeParse(req.params);
+    if (!p.success) return chatFail(reply, "NO_EXISTE");
+    const r = await clearDirect(db, a.user.id, a.memberships, p.data.userId);
+    return "error" in r ? chatFail(reply, r.error) : r;
+  });
+
+  app.get(
+    "/v1/chats/:userId/mensajes/:mid/archivo",
+    { preHandler: requireSession },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const p = person.extend({ mid: z.string().uuid() }).safeParse(req.params);
+      if (!p.success) return chatFail(reply, "NO_EXISTE");
+      const r = await directMedia(db, a.user.id, a.memberships, p.data.userId, p.data.mid);
+      return "error" in r ? chatFail(reply, r.error) : sendMedia(req, reply, r);
+    },
+  );
+
+  app.get("/v1/assistant/status", { preHandler: requireSession }, async (req) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    const mine =
+      q.success && a.memberships.some((m) => m.organizationId === q.data.organizationId)
+        ? await orgAi(db, q.data.organizationId)
+        : null;
+    return { enabled: ask !== null || mine !== null, dailyLimit: DAILY_LIMIT };
+  });
+
+  const aiConfig = async (orgId: string, canEdit: boolean): Promise<AiConfigDto> => {
+    const row = await orgAi(db, orgId);
+    const readable = row !== null && openKey(row.key_cipher) !== null;
+    return {
+      configured: readable,
+      last4: readable ? (row?.key_last4 ?? null) : null,
+      model: row?.model ?? DEFAULT_GEMINI_MODEL,
+      serverAssistant: ask !== null,
+      canEdit,
+    };
+  };
+  const isOwner = (a: NonNullable<FastifyRequest["auth"]>, orgId: string) =>
+    a.memberships.some((m) => m.organizationId === orgId && m.role === "propietario");
+
+  app.get("/v1/assistant/config", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success || !isOwner(a, q.data.organizationId))
+      return reply.code(403).send({
+        error: ErrorCodes.PERMISO_DENEGADO,
+        message: "Solo el propietario configura la IA.",
+      });
+    return aiConfig(q.data.organizationId, true);
+  });
+
+  app.put("/v1/assistant/config", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const body = AiConfigInput.safeParse(req.body);
+    if (!body.success)
+      return reply.code(400).send({
+        error: ErrorCodes.VALIDACION,
+        message: "Revise la clave y el nombre del modelo.",
+      });
+    const { organizationId: orgId, apiKey, model } = body.data;
+    if (!isOwner(a, orgId))
+      return reply.code(403).send({
+        error: ErrorCodes.PERMISO_DENEGADO,
+        message: "Solo el propietario configura la IA.",
+      });
+    if (a.user.email.endsWith("@demo.ganaderia.local") && !(opts.demoSecrets ?? false))
+      return reply.code(403).send({
+        error: ErrorCodes.PERMISO_DENEGADO,
+        message:
+          "Las cuentas de muestra son públicas: no se les puede guardar una clave. Use su propia cuenta.",
+      });
+    if (apiKey === null) {
+      await db.admin((q) => q("DELETE FROM org_ai WHERE organization_id = $1", [orgId]));
+    } else {
+      const check = await checkGemini(apiKey, model, opts.geminiFetch);
+      if (check !== "ok")
+        return reply.code(422).send({
+          error: ErrorCodes.VALIDACION,
+          message:
+            check === "clave"
+              ? "Google no aceptó la clave. Cópiela completa desde Google AI Studio."
+              : check === "modelo"
+                ? `El modelo «${model}» no está disponible para esa clave.`
+                : "No se pudo comprobar la clave con Google. Intente de nuevo.",
+        });
+      await db.admin((q) =>
+        q(
+          `INSERT INTO org_ai (organization_id, provider, key_cipher, key_last4, model, updated_by)
+           VALUES ($1,'gemini',$2,$3,$4,$5)
+           ON CONFLICT (organization_id) DO UPDATE
+             SET key_cipher = $2, key_last4 = $3, model = $4, updated_by = $5, updated_at = now()`,
+          [orgId, seal(apiKey), apiKey.slice(-4), model, a.user.id],
+        ),
+      );
+    }
+    await db.tenant(
+      orgId,
+      (q) =>
+        appendAudit(q, orgId, {
+          userId: a.user.id,
+          action: apiKey === null ? "ia.clave.quitar" : "ia.clave.guardar",
+        }),
+      { write: true },
+    );
+    return aiConfig(orgId, true);
+  });
 
   app.post("/v1/assistant", { preHandler: requireSession }, async (req, reply) => {
     const a = req.auth as NonNullable<FastifyRequest["auth"]>;
@@ -533,19 +1481,41 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return reply
         .code(403)
         .send({ error: ErrorCodes.PERMISO_DENEGADO, message: "Sin acceso a la organización." });
-    if (!ask)
+    // La clave de la ganadería tiene prioridad sobre el asistente del servidor.
+    const own = await orgAi(db, orgId);
+    const ownKey = own ? openKey(own.key_cipher) : null;
+    // Clave que viene con la pregunta (guardada en el dispositivo): se usa y se olvida.
+    const device = body.data.ownAi;
+    const model = device
+      ? geminiAsk(device.apiKey, device.model, opts.geminiFetch)
+      : own && ownKey
+        ? geminiAsk(ownKey, own.model, opts.geminiFetch)
+        : ask;
+    if (!model)
       return reply.code(503).send({
         error: ErrorCodes.ASISTENTE_NO_CONFIGURADO,
         message: "El asistente todavía no está activado en este servidor.",
       });
-    if (!(await takeQuota(db, orgId)))
+    // El cupo diario cuida la clave del servidor y la de la ganadería, no la de cada persona.
+    if (!body.data.ownAi && !(await takeQuota(db, orgId)))
       return reply.code(429).send({
         error: ErrorCodes.LIMITE_DIARIO,
         message: `Su ganadería ya hizo las ${DAILY_LIMIT} preguntas de hoy. Mañana puede seguir.`,
       });
-    const context = await farmContext(db, orgId, a.memberships, body.data);
+    // El asistente habla solo de las fincas: no se le entregan noticias ni otras fuentes.
+    const context = await farmContext(
+      db,
+      orgId,
+      a.memberships,
+      body.data,
+      Date.now(),
+      body.data.question,
+    );
     try {
-      const r = await ask({ system: SYSTEM_PROMPT, messages: buildMessages(body.data, context) });
+      const r = await model({
+        system: SYSTEM_PROMPT,
+        messages: buildMessages(body.data, context),
+      });
       await recordTokens(db, orgId, r.inputTokens, r.outputTokens);
       const [u] = await db.admin((q) =>
         q<{ questions: number }>(
@@ -553,13 +1523,21 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           [orgId],
         ),
       );
+      const left = Math.max(0, DAILY_LIMIT - (u?.questions ?? 0));
+      const urgent = r.refused ? null : urgentReason(r.text);
+      if (urgent) return { answer: "", urgent, remaining: left };
       const answer =
         r.refused || !r.text
           ? "No puedo ayudar con esa pregunta. Si se trata de la salud de un animal, consulte a su veterinario."
           : r.text;
-      return { answer, remaining: Math.max(0, DAILY_LIMIT - (u?.questions ?? 0)) };
+      return { answer, remaining: left };
     } catch (err) {
       req.log.error(err, "asistente");
+      if (body.data.ownAi)
+        return reply.code(502).send({
+          error: ErrorCodes.ASISTENTE_ERROR,
+          message: "Google no respondió con su clave. Revísela en Configuración.",
+        });
       return reply.code(502).send({
         error: ErrorCodes.ASISTENTE_ERROR,
         message: "El asistente no respondió. Intente de nuevo en un momento.",

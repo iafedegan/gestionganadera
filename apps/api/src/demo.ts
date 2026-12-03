@@ -2,7 +2,15 @@ import { randomBytes } from "node:crypto";
 import { uuidv7 } from "@ganaderia/domain";
 import { type Membership, hashPassword, sha256 } from "./auth.js";
 import type { Db, Q } from "./db.js";
-import { type DemoFarmSpec, type DemoSpec, buildHerd, demoProfile } from "./demoData.js";
+import {
+  type DemoFarmSpec,
+  type DemoRoleSpec,
+  type DemoSpec,
+  type DemoStaffSpec,
+  buildHerd,
+  demoProfile,
+} from "./demoData.js";
+import { addRichDemo } from "./demoRich.js";
 import { push, todayIn } from "./sync.js";
 
 /**
@@ -52,7 +60,18 @@ async function create(db: Db, spec: DemoSpec): Promise<{ userId: string; orgId: 
       [spec.email],
     );
     const existing = found[0];
-    if (existing?.ready && existing.org) return { userId: existing.id, orgId: existing.org };
+    if (existing?.ready && existing.org) {
+      // Si cambió el papel de alguien del equipo de muestra, la ganadería ya creada se pone al día.
+      for (const m of spec.team) {
+        await q(
+          `UPDATE membership SET role = $3
+            WHERE organization_id = $1 AND role <> $3
+              AND user_id = (SELECT id FROM app_user WHERE email = $2)`,
+          [existing.org, m.email, m.role],
+        );
+      }
+      return { userId: existing.id, orgId: existing.org };
+    }
     if (existing) {
       // Un intento anterior quedó a medias: se parte de cero para esa cuenta.
       throw new Error(
@@ -390,11 +409,12 @@ async function addSupplies(db: Db, spec: DemoSpec, userId: string, orgId: string
     const f = spec.farms[0] as DemoFarmSpec;
     const dLat = 0.004;
     const dLng = 0.0045;
-    const ring = (a: number, b: number, c: number, d: number) => [
-      { lat: f.lat + a, lng: f.lng + b },
-      { lat: f.lat + a, lng: f.lng + d },
-      { lat: f.lat + c, lng: f.lng + d },
-      { lat: f.lat + c, lng: f.lng + b },
+    // [latitud, longitud], como lo exige FarmMapSavePayload.
+    const ring = (a: number, b: number, c: number, d: number): [number, number][] => [
+      [f.lat + a, f.lng + b],
+      [f.lat + a, f.lng + d],
+      [f.lat + c, f.lng + d],
+      [f.lat + c, f.lng + b],
     ];
     cmds.push(
       env("farm.map.save", {
@@ -424,22 +444,110 @@ async function addSupplies(db: Db, spec: DemoSpec, userId: string, orgId: string
 }
 
 const ready = new Map<string, Promise<{ userId: string; orgId: string }>>();
+/** Cuentas cuyos datos completos ya quedaron (en este servidor) y las que se están completando. */
+const richDone = new Set<string>();
+const richRunning = new Map<string, Promise<void>>();
 
 /** Crea la cuenta de muestra la primera vez y devuelve su usuario. */
-export function ensureDemo(db: Db, spec: DemoSpec): Promise<{ userId: string; orgId: string }> {
-  const cached = ready.get(spec.key);
-  if (cached) return cached;
-  const p = create(db, spec)
-    .then(async (r) => {
-      await addSupplies(db, spec, r.userId, r.orgId).catch(() => undefined);
-      return r;
-    })
-    .catch((err) => {
-      ready.delete(spec.key);
-      throw err;
-    });
-  ready.set(spec.key, p);
-  return p;
+export async function ensureDemo(
+  db: Db,
+  spec: DemoSpec,
+): Promise<{ userId: string; orgId: string }> {
+  let p = ready.get(spec.key);
+  if (!p) {
+    p = create(db, spec)
+      .then(async (r) => {
+        await addSupplies(db, spec, r.userId, r.orgId).catch(() => undefined);
+        return r;
+      })
+      .catch((err) => {
+        ready.delete(spec.key);
+        throw err;
+      });
+    ready.set(spec.key, p);
+  }
+  const r = await p;
+  // Datos completos con tope de tiempo: lo que no alcance sigue en el próximo ingreso. Cada
+  // parte revisa si ya existe, así que también completa las cuentas que ya estaban creadas.
+  if (spec.rich && !richDone.has(spec.key)) {
+    let run = richRunning.get(spec.key);
+    if (!run) {
+      run = addRichDemo(db, spec, r.userId, r.orgId)
+        .then((complete) => {
+          if (complete) richDone.add(spec.key);
+        })
+        .catch((err) => console.error("datos de muestra completos", err))
+        .finally(() => richRunning.delete(spec.key));
+      richRunning.set(spec.key, run);
+    }
+    await run;
+  }
+  return r;
+}
+
+/** Crea (una vez) la cuenta del Secretario Técnico de muestra; no pertenece a ninguna ganadería. */
+export async function ensureDemoStaff(db: Db, spec: DemoStaffSpec): Promise<{ userId: string }> {
+  const unusable = await hashPassword(randomBytes(24).toString("hex"));
+  return db.admin(async (q) => {
+    const [found] = await q<{ id: string }>("SELECT id FROM app_user WHERE email = $1", [
+      spec.email,
+    ]);
+    const userId =
+      found?.id ??
+      (
+        await q<{ id: string }>(
+          "INSERT INTO app_user (email, display_name, password_hash) VALUES ($1,$2,$3) RETURNING id",
+          [spec.email, spec.displayName, unusable],
+        )
+      )[0]?.id;
+    await q(
+      `INSERT INTO gremio_staff (user_id, role, tecnigan, departments) VALUES ($1,'secretario_tecnico',$2,$3)
+       ON CONFLICT (user_id) DO UPDATE SET tecnigan = excluded.tecnigan, departments = excluded.departments, active = true`,
+      [userId, spec.tecnigan, spec.departments],
+    );
+    return { userId: userId as string };
+  });
+}
+
+/** Crea (una vez) la persona del equipo con ese rol en una ganadería de muestra. */
+export async function ensureDemoRole(
+  db: Db,
+  org: DemoSpec,
+  spec: DemoRoleSpec,
+): Promise<{ userId: string }> {
+  const { orgId } = await ensureDemo(db, org);
+  const unusable = await hashPassword(randomBytes(24).toString("hex"));
+  return db.admin(async (q) => {
+    await q("SELECT pg_advisory_xact_lock($1)", [LOCK]);
+    const [found] = await q<{ id: string }>("SELECT id FROM app_user WHERE email = $1", [
+      spec.email,
+    ]);
+    const userId =
+      found?.id ??
+      (
+        await q<{ id: string }>(
+          "INSERT INTO app_user (email, display_name, password_hash) VALUES ($1,$2,$3) RETURNING id",
+          [spec.email, spec.displayName, unusable],
+        )
+      )[0]?.id;
+    const [m] = await q("SELECT 1 FROM membership WHERE user_id = $1 AND organization_id = $2", [
+      userId,
+      orgId,
+    ]);
+    if (!m)
+      await q("INSERT INTO membership (user_id, organization_id, role) VALUES ($1,$2,$3)", [
+        userId,
+        orgId,
+        spec.role,
+      ]);
+    // La muestra se pone al día: otro rol anterior, o un acceso que alguien quitó.
+    else
+      await q(
+        "UPDATE membership SET role = $3, valid_until = NULL WHERE user_id = $1 AND organization_id = $2",
+        [userId, orgId, spec.role],
+      );
+    return { userId: userId as string };
+  });
 }
 
 /** Límite simple por IP: evita que alguien llene la base creando y entrando sin parar. */
