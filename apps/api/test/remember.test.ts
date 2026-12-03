@@ -39,17 +39,47 @@ const loginAs = (remember?: boolean) =>
     payload: { email: "r@x.local", password: "clave-de-prueba-123", remember },
   });
 
-describe("sesión recordada en la app instalada", () => {
-  it("dura 12 horas en el navegador y 30 días en la app instalada", async () => {
+const sid = (res: { cookies: { name: string; value: string; maxAge?: number }[] }) =>
+  res.cookies.find((c) => c.name === "sid");
+const hoursLeft = async (token: string) => {
+  const [row] = await db.admin((q) =>
+    q<{ h: number }>(
+      `SELECT round(extract(epoch FROM (expires_at - now())) / 3600)::int AS h FROM session
+        WHERE token_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')`,
+      [token],
+    ),
+  );
+  return row?.h ?? 0;
+};
+
+describe("sesión de la app instalada", () => {
+  it("dura 12 horas en el navegador y 400 días en la app instalada", async () => {
     const normal = await loginAs();
-    expect(normal.cookies.find((c) => c.name === "sid")?.maxAge).toBe(12 * 3600);
+    expect(sid(normal)?.maxAge).toBe(12 * 3600);
     const kept = await loginAs(true);
-    expect(kept.cookies.find((c) => c.name === "sid")?.maxAge).toBe(30 * 24 * 3600);
-    const [row] = await db.admin((q) =>
-      q<{ h: number }>(
-        "SELECT round(extract(epoch FROM (expires_at - now())) / 3600)::int AS h FROM session ORDER BY expires_at DESC LIMIT 1",
-      ),
-    );
-    expect(row?.h).toBeGreaterThan(700);
+    expect(sid(kept)?.maxAge).toBe(400 * 24 * 3600);
+    expect(await hoursLeft(sid(kept)?.value as string)).toBeGreaterThan(399 * 24);
+  });
+
+  it("se renueva cada vez que la app abre: queda abierta mientras se use", async () => {
+    // Una sesión corta (p. ej. la de registrarse) pasa a durar 400 días al abrir la app instalada.
+    const token = sid(await loginAs())?.value as string;
+    const cookie = `sid=${token}`;
+    expect(await hoursLeft(token)).toBeLessThanOrEqual(12);
+    const plain = await app.inject({ url: "/v1/auth/me", headers: { ...H, cookie } });
+    expect(plain.statusCode).toBe(200);
+    expect(await hoursLeft(token)).toBeLessThanOrEqual(12);
+    const keep = await app.inject({ url: "/v1/auth/me?keep=1", headers: { ...H, cookie } });
+    expect(keep.statusCode).toBe(200);
+    expect(sid(keep)?.maxAge).toBe(400 * 24 * 3600);
+    expect(await hoursLeft(token)).toBeGreaterThan(399 * 24);
+  });
+
+  it("cerrar sesión la termina y no se puede revivir", async () => {
+    const token = sid(await loginAs(true))?.value as string;
+    const cookie = `sid=${token}`;
+    await app.inject({ method: "POST", url: "/v1/auth/logout", headers: { ...H, cookie } });
+    const after = await app.inject({ url: "/v1/auth/me?keep=1", headers: { ...H, cookie } });
+    expect(after.statusCode).toBe(401);
   });
 });

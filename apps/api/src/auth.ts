@@ -8,8 +8,12 @@ import { isPlatformAdmin } from "./platformAdmin.js";
 import { consumeInvitation } from "./team.js";
 
 const SESSION_HOURS = 12;
-/** Sesión recordada en la app instalada del celular. */
-export const REMEMBER_HOURS = 24 * 30;
+/**
+ * Sesión de la app instalada (PWA): queda abierta hasta que la persona cierre sesión. Dura 400
+ * días (lo máximo que un navegador guarda una cookie) y se renueva cada vez que la app se abre o
+ * sincroniza (`extendSession`), así que en la práctica no vence.
+ */
+export const REMEMBER_HOURS = 24 * 400;
 export const OFFLINE_LEASE_HOURS = 72;
 const MAX_FAILS = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -292,6 +296,21 @@ export async function logout(db: Db, token: string | undefined): Promise<void> {
     q("UPDATE session SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL", [
       sha256(token),
     ]),
+  );
+}
+
+/**
+ * Renueva una sesión vigente de la app instalada para que dure `hours` desde ahora. No revive una
+ * sesión cerrada o vencida, y no escribe si ya le queda casi todo el plazo.
+ */
+export async function extendSession(db: Db, token: string, hours = REMEMBER_HOURS): Promise<void> {
+  await db.admin((q) =>
+    q(
+      `UPDATE session SET expires_at = now() + ($2 || ' hours')::interval
+        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+          AND expires_at < now() + ($3 || ' hours')::interval`,
+      [sha256(token), String(hours), String(hours - 24)],
+    ),
   );
 }
 

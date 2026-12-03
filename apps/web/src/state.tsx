@@ -154,9 +154,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (out.rejected + out.conflicts > 0)
           parts.push(`${out.rejected + out.conflicts} requieren revisión`);
         setSyncNotice(parts.join(" · "));
-        // Con conexión se renueva el permiso de operación sin conexión (72 h).
+        // Con conexión se renueva el permiso sin conexión (72 h) y, en la app instalada, la sesión.
         api
-          .me()
+          .me(isStandalone())
           .then((s) => {
             saveSession(s);
             setSession(s);
@@ -416,8 +416,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSyncNotice(null);
   }, [session]);
 
-  // App instalada: al abrir, se reanuda la sesión recordada sin pedir la contraseña.
-  // Con conexión se confirma con el servidor; sin ella vale el permiso de 72 h.
+  // App instalada: al abrir, se reanuda la sesión recordada sin pedir la contraseña y queda
+  // abierta hasta que la persona cierre sesión. Con conexión se confirma (y renueva) con el
+  // servidor; sin ella sigue abierta. En una pestaña recargada vale el permiso de 72 h.
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al arrancar
   useEffect(() => {
     if (!booting) {
@@ -433,12 +434,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const stored = loadSession(lastEmail());
       if (!stored || !(await localdb.resume(stored.userId))) return done();
       try {
-        const fresh = await api.me();
+        const fresh = await api.me(isStandalone());
         saveSession(fresh);
         setSession(fresh);
         setOnline(true);
       } catch (err) {
-        if (err instanceof NetworkError && leaseActive(stored)) {
+        if (err instanceof NetworkError && (isStandalone() || leaseActive(stored))) {
           setSession(stored);
           setOnline(false);
         } else {

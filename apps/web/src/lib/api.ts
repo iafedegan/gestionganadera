@@ -428,7 +428,8 @@ export const api = {
   communityReport: (kind: "post" | "reply", id: string) =>
     request<{ hidden: boolean }>("POST", `/v1/comunidad/${kind}/${id}/reporte`),
   logout: () => request<{ ok: true }>("POST", "/v1/auth/logout"),
-  me: () => request<SessionDto>("GET", "/v1/auth/me"),
+  /** `keep`: la app instalada renueva su sesión para que no venza mientras se use. */
+  me: (keep = false) => request<SessionDto>("GET", keep ? "/v1/auth/me?keep=1" : "/v1/auth/me"),
   adminDeleteUsers: (ids: string[], confirm: string) =>
     request<{ results: AdminDeleteResult[] }>("POST", "/v1/admin/users/delete", { ids, confirm }),
   adminOverview: (scope: AdminScope = "all") =>

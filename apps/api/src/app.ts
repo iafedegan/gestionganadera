@@ -56,6 +56,7 @@ import {
   LoginThrottle,
   type Membership,
   REMEMBER_HOURS,
+  extendSession,
   grants,
   login,
   logout,
@@ -1574,8 +1575,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { results };
   });
 
-  app.get("/v1/auth/me", { preHandler: requireSession }, async (req) => {
+  // `?keep=1` lo manda la app instalada: su sesión se renueva y no vence mientras se use.
+  app.get("/v1/auth/me", { preHandler: requireSession }, async (req, reply) => {
     const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const token = req.cookies[COOKIE];
+    if ((req.query as { keep?: string }).keep === "1" && token) {
+      await extendSession(db, token);
+      reply.setCookie(COOKIE, token, {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: opts.production ?? false,
+        path: "/",
+        maxAge: REMEMBER_HOURS * 3600,
+      });
+    }
     return toSessionDto(a.user, a.memberships);
   });
 
