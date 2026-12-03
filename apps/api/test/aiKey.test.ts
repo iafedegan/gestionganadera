@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { open, seal } from "../src/aiKey.js";
 import { buildApp } from "../src/app.js";
-import { urgentReason } from "../src/assistant.js";
+import { urgentReason, withoutUrgentLine } from "../src/assistant.js";
 import { hashPassword } from "../src/auth.js";
 import { type Db, createPgliteDb } from "../src/db.js";
 
@@ -81,6 +81,11 @@ describe("la IA decide si es una urgencia", () => {
     expect(urgentReason("**URGENCIA:** posible intoxicación")).toBe("posible intoxicación");
     expect(urgentReason("### Lo urgente\n- Revise las vacas")).toBeNull();
     expect(urgentReason("No hay urgencia: todo va bien")).toBeNull();
+    // Lo que ve la persona: la guía, sin la línea de la señal.
+    expect(withoutUrgentLine("**URGENCIA:** fiebre\n- **Sepárela** a la sombra")).toBe(
+      "- **Sepárela** a la sombra",
+    );
+    expect(withoutUrgentLine("### Lo urgente\n- Revise")).toBe("### Lo urgente\n- Revise");
   });
 });
 

@@ -18,9 +18,10 @@ let otherOrg: string;
 let farm: string;
 const calls: Parameters<AskFn>[0][] = [];
 
+let nextText = "Revise a la vaca AS-1.";
 const fakeAsk: AskFn = async (input) => {
   calls.push(input);
-  return { text: "Revise a la vaca AS-1.", inputTokens: 1200, outputTokens: 80, refused: false };
+  return { text: nextText, inputTokens: 1200, outputTokens: 80, refused: false };
 };
 
 async function addUser(email: string, orgId: string, role: string) {
@@ -192,6 +193,34 @@ describe("asistente con IA", () => {
     const msgs = calls.at(-1)?.messages ?? [];
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(String(msgs.at(-1)?.content)).toContain("no tiene acceso a costos");
+  });
+
+  it("lleva la consulta paso a paso y, en una urgencia, avisa y sigue guiando", async () => {
+    const cookie = await login(app, "dueno@asis.local");
+    nextText =
+      "URGENCIA: fiebre alta\n### Mientras llega el veterinario\n- **Sepárela** a la sombra con agua fresca.\nCuénteme:\n1. ¿Qué temperatura tiene?";
+    try {
+      const res = await ask(app, cookie, {
+        organizationId: org,
+        question: "La AS-1 tiene fiebre y no come",
+        history: Array.from({ length: 14 }, (_, i) => ({
+          role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          text: `turno ${i}`,
+        })),
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      // Se avisa al veterinario y la respuesta guía, sin la línea de la señal.
+      expect(body.urgent).toBe("fiebre alta");
+      expect(body.answer).toContain("Sepárela");
+      expect(body.answer).not.toContain("URGENCIA");
+      // Las instrucciones piden la consulta guiada y la conversación llega completa.
+      const last = calls.at(-1);
+      expect(last?.system).toContain("Consulta guiada");
+      expect(last?.messages.length).toBe(15);
+    } finally {
+      nextText = "Revise a la vaca AS-1.";
+    }
   });
 
   it("no deja preguntar por otra ganadería ni sin sesión", async () => {

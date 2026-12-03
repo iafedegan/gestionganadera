@@ -27,14 +27,15 @@ interface Turn {
 }
 
 const SUGGESTIONS = [
+  // Consultas guiadas: el asistente pregunta paso a paso, como un veterinario.
+  "Tengo un animal enfermo: revisémoslo paso a paso",
+  "Bajó la leche: ayúdeme a encontrar la causa",
+  "Una vaca no queda preñada: ¿qué reviso?",
   "¿Qué debo revisar hoy en la finca?",
   "¿Qué vacas debo palpar o diagnosticar?",
   "¿Cómo afecta el calor de esta semana a mi ganado?",
-  "¿Qué partos vienen en los próximos dos meses?",
   "¿Qué animales están en retiro de leche o carne?",
-  "Con mi tipo de suelo, ¿qué debo tener en cuenta en los potreros?",
   "¿Qué ajustes le haría a mi hato este mes?",
-  "¿Cómo mejoro la rotación y la carga de mis potreros?",
 ];
 
 const histKey = (org: string) => `gg.asis.${org}`;
@@ -213,9 +214,8 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
     list.scrollTo({ top, behavior: "smooth" });
   }, [turns.length, busy, asking, emergency.alert?.status]);
 
-  /** En una emergencia la IA no contesta: se avisa al veterinario. */
-  function raise(reason: string, q: string, kept: Turn[]) {
-    saveHistory(orgId, kept);
+  /** En una emergencia se avisa al veterinario; la IA igual orienta mientras llega. */
+  function raise(reason: string, q: string) {
     emergency.clear();
     // Si ya nombró el arete se envía de una vez; si no, se pregunta cuál es.
     const [tag] = tagsIn(
@@ -231,17 +231,12 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
     const q = question.trim();
     if (q.length < 2 || busy) return;
     setError(null);
-    // La urgencia se atiende primero y aparte: no depende de que la IA conteste.
+    // La urgencia se avisa primero y aparte (no depende de que la IA conteste); igual se le
+    // pregunta a la IA para que guíe paso a paso mientras llega el veterinario.
     const reason = detectEmergency(q);
-    if (reason) {
-      const kept: Turn[] = [...turns, { role: "user", text: q }];
-      setTurns(kept);
-      setDraft("");
-      raise(reason, q, kept);
-      return;
-    }
-    emergency.clear();
-    const history = turns.slice(-10).map(({ role, text }) => ({ role, text }));
+    if (reason) raise(reason, q);
+    else emergency.clear();
+    const history = turns.slice(-16).map(({ role, text }) => ({ role, text }));
     const next = [...turns, { role: "user" as const, text: q }];
     setTurns(next);
     setDraft("");
@@ -266,12 +261,10 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
         { role: "assistant", text: r.answer, ...(r.sources?.length ? { sources: r.sources } : {}) },
       ];
       setRemaining(r.remaining);
-      // La IA también decide: si es una urgencia no responde, se avisa.
-      if (r.urgent) raise(r.urgent, q, next);
-      else {
-        setTurns(done);
-        saveHistory(orgId, done);
-      }
+      // La IA también decide: si es una urgencia se avisa (una sola vez) y su guía se muestra.
+      if (r.urgent && !reason) raise(r.urgent, q);
+      setTurns(r.answer ? done : next);
+      saveHistory(orgId, r.answer ? done : next);
     } catch (e) {
       // La pregunta vuelve a la caja para reintentar sin escribirla de nuevo.
       setTurns(turns);
@@ -350,8 +343,9 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
 
         <div className="asis-list" ref={listRef} aria-live="polite">
           <p className="asis-note">
-            <Stethoscope size={16} aria-hidden="true" /> Orienta con los datos de su finca. Para
-            diagnósticos, medicamentos y urgencias, llame a su veterinario.
+            <Stethoscope size={16} aria-hidden="true" /> Le pregunto paso a paso y analizo lo que
+            encuentre, con los datos de su finca. En una urgencia aviso de una vez al veterinario;
+            medicamentos y dosis los decide él.
           </p>
 
           {turns.length === 0 && !busy && (

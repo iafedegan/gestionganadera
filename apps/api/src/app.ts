@@ -49,6 +49,7 @@ import {
   recordTokens,
   takeQuota,
   urgentReason,
+  withoutUrgentLine,
 } from "./assistant.js";
 import { appendAudit, verifyAuditChain } from "./audit.js";
 import {
@@ -1525,8 +1526,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         ),
       );
       const left = Math.max(0, DAILY_LIMIT - (u?.questions ?? 0));
+      // En una urgencia se avisa al veterinario y la respuesta guía mientras llega la ayuda.
       const urgent = r.refused ? null : urgentReason(r.text);
-      if (urgent) return { answer: "", urgent, remaining: left };
+      if (urgent) return { answer: withoutUrgentLine(r.text), urgent, remaining: left };
       const answer =
         r.refused || !r.text
           ? "No puedo ayudar con esa pregunta. Si se trata de la salud de un animal, consulte a su veterinario."
