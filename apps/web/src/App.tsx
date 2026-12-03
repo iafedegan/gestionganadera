@@ -69,9 +69,8 @@ export function App() {
     doc.startViewTransition(() => flushSync(() => setModule(m)));
   }, []);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(() =>
-    new URLSearchParams(location.search).has("admin"),
-  );
+  // El administrador de la plataforma entra directo a su panel.
+  const [adminOpen, setAdminOpen] = useState(true);
   useEffect(() => {
     const open = () => setAdminOpen(true);
     window.addEventListener("gg:admin", open);
@@ -119,7 +118,7 @@ export function App() {
         }}
       />
     );
-  if (session.onboardingPending) return <OnboardingWizard />;
+  if (session.onboardingPending && !session.platformAdmin) return <OnboardingWizard />;
   // Sin ganaderías: personal del gremio (Secretario Técnico) o una cuenta aún sin invitación.
   if (session.memberships.length === 0) return <StaffGate />;
 
