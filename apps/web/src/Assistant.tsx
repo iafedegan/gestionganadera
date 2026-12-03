@@ -231,11 +231,9 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
     const q = question.trim();
     if (q.length < 2 || busy) return;
     setError(null);
-    // La urgencia se avisa primero y aparte (no depende de que la IA conteste); igual se le
-    // pregunta a la IA para que guíe paso a paso mientras llega el veterinario.
-    const reason = detectEmergency(q);
-    if (reason) raise(reason, q);
-    else emergency.clear();
+    // La alerta no sale porque se nombre un síntoma: la decide el análisis del asistente cuando
+    // juzga que la situación es grave o va empeorando. Se avisa una sola vez por conversación.
+    const alerted = emergency.alert !== null || asking !== null;
     const history = turns.slice(-16).map(({ role, text }) => ({ role, text }));
     const next = [...turns, { role: "user" as const, text: q }];
     setTurns(next);
@@ -261,14 +259,16 @@ export function AssistantDialog(props: { initial: string | null; onClose(): void
         { role: "assistant", text: r.answer, ...(r.sources?.length ? { sources: r.sources } : {}) },
       ];
       setRemaining(r.remaining);
-      // La IA también decide: si es una urgencia se avisa (una sola vez) y su guía se muestra.
-      if (r.urgent && !reason) raise(r.urgent, q);
+      if (r.urgent && !alerted) raise(r.urgent, q);
       setTurns(r.answer ? done : next);
       saveHistory(orgId, r.answer ? done : next);
     } catch (e) {
       // La pregunta vuelve a la caja para reintentar sin escribirla de nuevo.
       setTurns(turns);
       setDraft(q);
+      // Si el asistente no pudo evaluar, las palabras de alarma bastan para avisar al veterinario.
+      const reason = detectEmergency(q);
+      if (reason && !alerted) raise(reason, q);
       if (e instanceof ApiError) {
         if (e.code === "ASISTENTE_NO_CONFIGURADO") setEnabled(false);
         setError(e.message);

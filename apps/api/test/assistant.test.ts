@@ -217,6 +217,8 @@ describe("asistente con IA", () => {
       // Las instrucciones piden la consulta guiada y la conversación llega completa.
       const last = calls.at(-1);
       expect(last?.system).toContain("Consulta guiada");
+      // La urgencia la decide el análisis, no el solo nombrar un síntoma.
+      expect(last?.system).toContain("no marque urgencia solo porque le nombren un síntoma");
       expect(last?.messages.length).toBe(15);
     } finally {
       nextText = "Revise a la vaca AS-1.";
