@@ -5,12 +5,12 @@ import type { Db } from "./db.js";
  * ganaderías, fincas y actividad. Solo para los correos de `PLATFORM_ADMINS`
  * (variable de entorno, separados por coma).
  */
-/** Sin la variable, el administrador por defecto es admin@fng.com. */
-export function platformAdmins(raw = process.env.PLATFORM_ADMINS ?? "admin@fng.com"): Set<string> {
+/** admin@fng.com siempre es administrador; la variable agrega otros. */
+export function platformAdmins(raw = process.env.PLATFORM_ADMINS): Set<string> {
   return new Set(
-    (raw ?? "")
+    `admin@fng.com,${raw ?? ""}`
       .split(",")
-      .map((s) => s.trim().toLowerCase())
+      .map((x) => x.trim().toLowerCase())
       .filter(Boolean),
   );
 }
