@@ -8,12 +8,14 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Circle,
   CloudOff,
   Download,
   Eye,
   EyeOff,
   KeyRound,
+  LayoutGrid,
   Lock,
   LogOut,
   Mail,
@@ -61,6 +63,7 @@ import { ApiError, api } from "./lib/api";
 import { alertKey, chatKey, dismiss, useDismissed } from "./lib/dismissed";
 import { type HomeStats, homeStats } from "./lib/homeStats";
 import { type OutboxItem, localdb } from "./lib/localdb";
+import { useSimpleMenu } from "./lib/menuMode";
 import { lastEmail } from "./lib/session";
 import {
   GROUP_LABEL,
@@ -70,6 +73,7 @@ import {
   canSeeModule,
   moduleByKey,
   modulesFor,
+  splitMenu,
 } from "./modules";
 import {
   haptic,
@@ -445,74 +449,160 @@ const MOD_LOOK: Partial<Record<ModuleKey, [string, string]>> = {
   contabilidad: ["violeta", "Facturas"],
 };
 
+/** Secciones del menú completo: la finca, el ecosistema del gremio y la empresa. */
+function menuGroups(list: ModuleDef[], farmTitle: string) {
+  return [
+    { title: farmTitle, items: list.filter((m) => !m.group) },
+    { title: GROUP_LABEL.ecosistema, items: list.filter((m) => m.group === "ecosistema") },
+    { title: "Mi empresa", items: list.filter((m) => m.group === "erp") },
+  ].filter((g) => g.items.length > 0);
+}
+
 function NavList(props: {
   active: ModuleKey;
   onPick(m: ModuleKey): void;
   variant?: "side" | "sheet";
   locked?: boolean;
 }) {
-  const { role } = useApp();
-  const list = modulesFor(role).filter((m) => !props.locked || SETUP_MODULES.includes(m.key));
-  // En celular el menú es una cuadrícula de íconos por grupos: se encuentra todo de un vistazo.
+  const { role, session } = useApp();
+  const [simple, setSimple] = useSimpleMenu(session?.userId);
+  const all = modulesFor(role).filter((m) => !props.locked || SETUP_MODULES.includes(m.key));
+  // Modo sencillo: lo esencial a la vista y lo demás plegado en «Más herramientas».
+  const split = props.locked || !simple ? { main: all, more: [] } : splitMenu(all, role);
+  const activeInMore = split.more.some((m) => m.key === props.active);
+  const [open, setOpen] = useState(activeInMore);
+  useEffect(() => {
+    if (activeInMore) setOpen(true);
+  }, [activeInMore]);
+  const toggleMode = !props.locked && (simple ? split.more.length > 0 : true);
+
+  // En celular el menú es una lista agrupada, como Ajustes del iPhone.
   if (props.variant === "sheet") {
-    const groups: { title: string; items: ModuleDef[] }[] = [
-      { title: "Mi finca", items: list.filter((m) => !m.group) },
-      { title: GROUP_LABEL.ecosistema, items: list.filter((m) => m.group === "ecosistema") },
-      { title: "Mi empresa", items: list.filter((m) => m.group === "erp") },
-    ].filter((g) => g.items.length > 0);
+    const row = (m: ModuleDef) => (
+      <li key={m.key}>
+        <button
+          type="button"
+          className={m.key === props.active ? "ios-row active" : "ios-row"}
+          aria-current={m.key === props.active ? "page" : undefined}
+          onClick={() => props.onPick(m.key)}
+        >
+          <span className={`ios-ico mt-${MOD_LOOK[m.key]?.[0] ?? "verde"}`}>
+            <ModIcon k={m.key} size={18} />
+          </span>
+          <span className="ios-label">
+            {m.label}
+            <small>{MOD_LOOK[m.key]?.[1]}</small>
+          </span>
+          {m.phase && !PROTO[m.key] && <small className="ios-soon">Pronto</small>}
+          <ChevronRight size={18} className="ios-chev" aria-hidden="true" />
+        </button>
+      </li>
+    );
+    const sections =
+      simple && !props.locked
+        ? [{ title: "Lo esencial", items: split.main }]
+        : menuGroups(split.main, "Mi finca");
     return (
-      <div className="mod-grid">
-        {groups.map((g) => (
+      <div className="ios-menu">
+        {sections.map((g) => (
           <section key={g.title} aria-label={g.title}>
-            <h3 className="mod-group">{g.title}</h3>
-            {/* Cuatro módulos van en una sola fila: ninguno queda suelto. */}
-            <ul className={g.items.length === 4 ? "cols-4" : undefined}>
-              {g.items.map((m) => (
-                <li key={m.key}>
-                  <button
-                    type="button"
-                    className={`mod-tile mt-${MOD_LOOK[m.key]?.[0] ?? "verde"}${m.key === props.active ? " active" : ""}`}
-                    aria-current={m.key === props.active ? "page" : undefined}
-                    onClick={() => props.onPick(m.key)}
-                  >
-                    <span className="mod-icon">
-                      <ModIcon k={m.key} size={24} />
-                    </span>
-                    <span className="mod-label">{m.short}</span>
-                    <span className="mod-hint">{MOD_LOOK[m.key]?.[1]}</span>
-                    {m.phase && !PROTO[m.key] && <small>Pronto</small>}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <h3 className="ios-head">{g.title}</h3>
+            <ul className="ios-group">{g.items.map(row)}</ul>
           </section>
         ))}
+        {split.more.length > 0 && (
+          <>
+            <ul className="ios-group">
+              <li>
+                <button
+                  type="button"
+                  className="ios-row"
+                  aria-expanded={open}
+                  onClick={() => setOpen((o) => !o)}
+                >
+                  <span className="ios-ico mt-gris">
+                    <LayoutGrid size={18} aria-hidden="true" />
+                  </span>
+                  <span className="ios-label">
+                    Más herramientas
+                    <small>Planear, papeles, gremio y empresa</small>
+                  </span>
+                  <span className="ios-detail">{split.more.length}</span>
+                  <ChevronDown
+                    size={18}
+                    className={open ? "ios-chev open" : "ios-chev"}
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            </ul>
+            {open &&
+              menuGroups(split.more, "Más de mi finca").map((g) => (
+                <section key={g.title} aria-label={g.title}>
+                  <h3 className="ios-head">{g.title}</h3>
+                  <ul className="ios-group">{g.items.map(row)}</ul>
+                </section>
+              ))}
+          </>
+        )}
+        {toggleMode && (
+          <button type="button" className="ios-link" onClick={() => setSimple(!simple)}>
+            {simple ? "Mostrar siempre el menú completo" : "Volver al menú sencillo"}
+          </button>
+        )}
       </div>
     );
   }
-  return (
-    <ul className="nav-list">
-      {list.map((m, i) => (
-        <li
-          key={m.key}
-          className={m.group && list[i - 1]?.group !== m.group ? "nav-first-erp" : undefined}
+
+  const sideItems = (list: ModuleDef[]) =>
+    list.map((m, i) => (
+      <li
+        key={m.key}
+        className={m.group && list[i - 1]?.group !== m.group ? "nav-first-erp" : undefined}
+      >
+        {m.group && list[i - 1]?.group !== m.group && (
+          <p className="nav-group">{GROUP_LABEL[m.group]}</p>
+        )}
+        <button
+          type="button"
+          className={m.key === props.active ? "nav active" : "nav"}
+          aria-current={m.key === props.active ? "page" : undefined}
+          onClick={() => props.onPick(m.key)}
         >
-          {m.group && list[i - 1]?.group !== m.group && (
-            <p className="nav-group">{GROUP_LABEL[m.group]}</p>
-          )}
+          <ModIcon k={m.key} />
+          <span className="nav-label">{m.label}</span>
+          {m.phase && !PROTO[m.key] && <small title={`Planificado: ${m.phase}`}>Pronto</small>}
+        </button>
+      </li>
+    ));
+  return (
+    <>
+      <ul className="nav-list">{sideItems(split.main)}</ul>
+      {split.more.length > 0 && (
+        <>
           <button
             type="button"
-            className={m.key === props.active ? "nav active" : "nav"}
-            aria-current={m.key === props.active ? "page" : undefined}
-            onClick={() => props.onPick(m.key)}
+            className="nav nav-more"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
           >
-            <ModIcon k={m.key} />
-            <span className="nav-label">{m.label}</span>
-            {m.phase && !PROTO[m.key] && <small title={`Planificado: ${m.phase}`}>Pronto</small>}
+            <LayoutGrid aria-hidden="true" />
+            <span className="nav-label">Más herramientas</span>
+            <ChevronDown
+              size={18}
+              className={open ? "nav-chev open" : "nav-chev"}
+              aria-hidden="true"
+            />
           </button>
-        </li>
-      ))}
-    </ul>
+          {open && <ul className="nav-list nav-sub">{sideItems(split.more)}</ul>}
+        </>
+      )}
+      {toggleMode && (
+        <button type="button" className="nav-mode" onClick={() => setSimple(!simple)}>
+          {simple ? "Ver el menú completo" : "Volver al menú sencillo"}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -886,7 +976,7 @@ export function Shell(props: {
           >
             <span className="grabber" aria-hidden="true" />
             <div className="drawer-head">
-              <h2>Módulos</h2>
+              <h2>Menú</h2>
               <button
                 type="button"
                 className="icon-btn"

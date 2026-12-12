@@ -13,6 +13,7 @@ import "./styles.css";
 import "./ios.css";
 import "./movil.css";
 import "./modern.css";
+import "./iphone.css";
 
 watchForUpdates();
 

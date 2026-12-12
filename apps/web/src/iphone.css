@@ -1,0 +1,572 @@
+/*
+ * Estilo iPhone para toda la aplicación (última capa: va después de modern.css).
+ * Lenguaje de iOS: fondo gris agrupado, títulos grandes, tarjetas blancas sin sombra,
+ * separadores finos, botones planos con el verde de GanSmart como color de acento,
+ * barras translúcidas y hojas desde abajo. Los selectores llevan :root para ganarle a las
+ * capas anteriores sin depender del orden.
+ * Contraste AA: el verde de acento sobre blanco da 5,3:1; el gris secundario, 5,4:1.
+ */
+:root {
+  --tinte: #1b7a43;
+  --tinte-fuerte: #156536;
+  --tinte-suave: rgb(27 122 67 / 0.12);
+  --ios-fondo: #f2f2f7;
+  --ios-relleno: rgb(118 118 128 / 0.12);
+  --ios-separador: rgb(60 60 67 / 0.2);
+  --ios-texto: #1c1c1e;
+  --ios-texto-2: #6c6c70;
+  --lienzo: var(--ios-fondo);
+  --texto: var(--ios-texto);
+  --texto-suave: var(--ios-texto-2);
+  --borde: var(--ios-separador);
+  --titulo: var(--ios-texto);
+  --radio: 12px;
+  --sombra: none;
+  --fuente-titular: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Variable", "Inter",
+    system-ui, sans-serif;
+  --fuente-interfaz: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Inter",
+    system-ui, sans-serif;
+  --fuente-lectura: var(--fuente-interfaz);
+}
+
+:root body,
+:root .main,
+:root .content {
+  background: var(--ios-fondo);
+  font-family: var(--fuente-interfaz);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ───────────── Botones: planos, como en iOS ───────────── */
+:root .btn {
+  border-radius: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: none;
+}
+:root .shell .btn.btn-primary,
+:root .dialog .btn.btn-primary,
+:root .sheet-panel .btn.btn-primary,
+:root .btn.btn-primary {
+  background: var(--tinte);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: none;
+}
+:root .btn.btn-primary:hover:not(:disabled) {
+  background: var(--tinte-fuerte);
+}
+:root .btn.btn-primary:disabled {
+  background: rgb(27 122 67 / 0.35);
+  color: #fff;
+}
+:root .btn.btn-ghost {
+  background: var(--ios-relleno);
+  border-color: transparent;
+  color: var(--tinte);
+}
+:root .btn.btn-ghost:hover:not(:disabled) {
+  background: rgb(118 118 128 / 0.18);
+}
+:root .btn.btn-ghost.danger {
+  color: #d70015;
+}
+:root .btn:active:not(:disabled) {
+  opacity: 0.7;
+  transform: none;
+}
+:root a,
+:root .link {
+  color: var(--tinte);
+}
+
+/* ───────────── Tarjetas y paneles: blancas, sin sombra, esquinas de iOS ───────────── */
+:root .card,
+:root .kit-panel,
+:root .table-card,
+:root .kit-stat,
+:root .fsec {
+  border-radius: 12px;
+  border-color: transparent;
+  box-shadow: none;
+  background: #fff;
+}
+:root .table-card table th {
+  background: transparent;
+  color: var(--ios-texto-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root .table-card table td,
+:root .table-card table th {
+  border-color: var(--ios-separador);
+  border-width: 0 0 0.5px;
+}
+
+/* ───────────── Encabezado de cada pantalla: título grande de iOS ───────────── */
+:root .page > .page-head h1 {
+  font-family: var(--fuente-titular);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ios-texto);
+}
+:root .page > .page-head .lead {
+  color: var(--ios-texto-2);
+}
+:root .page > .page-head .ph-icon {
+  border-radius: 12px;
+  background: var(--tinte);
+  color: #fff;
+  box-shadow: none;
+}
+
+@media (max-width: 900px) {
+  :root .page > .page-head {
+    padding: 4px 2px 0;
+    margin: 0 0 16px;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--ios-texto);
+    animation: none;
+  }
+  :root .page > .page-head::after {
+    display: none;
+  }
+  :root .page > .page-head .ph-main {
+    display: block;
+  }
+  /* El ícono va pequeño, como el de una app, encima del título. */
+  :root .page > .page-head .ph-icon {
+    width: 34px;
+    height: 34px;
+    margin: 0 0 8px;
+    border-radius: 9px;
+  }
+  :root .page > .page-head .ph-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  :root .page > .page-head h1 {
+    font-size: 2rem;
+    line-height: 1.12;
+    font-weight: 700;
+    color: var(--ios-texto);
+  }
+  :root .page > .page-head .lead {
+    display: block;
+    -webkit-line-clamp: unset;
+    margin: 6px 0 0;
+    font-size: 0.95rem;
+    line-height: 1.4;
+    color: var(--ios-texto-2);
+  }
+  :root .page > .page-head .page-actions {
+    margin-top: 16px;
+  }
+  :root .page > .page-head .page-actions .btn,
+  :root .shell .page > .page-head .page-actions > .btn.btn-primary:first-child {
+    min-height: 50px;
+    border-radius: 12px;
+    box-shadow: none;
+  }
+  :root .page > .page-head .page-actions .btn {
+    background: #fff;
+    color: var(--tinte);
+  }
+  :root .shell .page > .page-head .page-actions > .btn.btn-primary:first-child,
+  :root .page > .page-head .page-actions > .btn-primary:first-child {
+    background: var(--tinte);
+    color: #fff;
+  }
+  :root .shell .page > .page-head .page-actions > a {
+    border-radius: 12px;
+    background: #fff;
+    color: var(--tinte);
+  }
+  :root .page > .page-head .pa-count {
+    background: var(--tinte-suave);
+    color: var(--tinte);
+  }
+}
+
+/* ───────────── Control segmentado (Todos · Bovinos · Búfalos, pestañas) ───────────── */
+:root .seg-row,
+:root .kit-tabs {
+  background: var(--ios-relleno);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+  border: 0;
+  box-shadow: none;
+}
+:root .seg-opt,
+:root .kit-tab {
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ios-texto);
+  font-weight: 500;
+  box-shadow: none;
+}
+:root .seg-opt.on,
+:root .kit-tab.on {
+  background: #fff;
+  color: var(--ios-texto);
+  font-weight: 600;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
+}
+
+/* Selector de sección en celular: una fila de Ajustes con su valor y una flecha. */
+:root .kit-tabpick {
+  border-radius: 12px;
+  border: 0;
+  background: #fff;
+  box-shadow: none;
+}
+:root .kit-tabpick .ktp-label {
+  color: var(--ios-texto-2);
+}
+:root .kit-tabpick .ktp-more {
+  background: none;
+  color: var(--tinte);
+  font-weight: 500;
+}
+
+/* ───────────── Formularios: campos rellenos, sin bordes duros ───────────── */
+:root
+  .dialog.dialog-form
+  .dialog-body
+  label
+  :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+:root .shell label :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  border: 0;
+  border-radius: 10px;
+  background-color: var(--ios-relleno);
+  box-shadow: none;
+}
+:root
+  .dialog.dialog-form
+  .dialog-body
+  label
+  :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus,
+:root .shell label :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus {
+  background-color: #fff;
+  box-shadow: 0 0 0 2px var(--tinte);
+  outline: none;
+}
+:root .dialog.dialog-form,
+:root .dialog.dialog-form .dialog-body {
+  background: var(--ios-fondo);
+}
+:root .dialog-head {
+  background: rgb(249 249 249 / 0.94);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid var(--ios-separador);
+  color: var(--ios-texto);
+}
+:root .dialog-head h2 {
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--ios-texto);
+}
+:root .dialog-head .icon-btn {
+  background: var(--ios-relleno);
+  color: var(--ios-texto-2);
+}
+:root .dialog-actions {
+  background: rgb(249 249 249 / 0.94);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid var(--ios-separador);
+}
+
+/* ───────────── Hojas desde abajo ───────────── */
+:root .sheet-panel,
+:root .drawer.sheet-drawer {
+  background: var(--ios-fondo);
+  border-radius: 14px 14px 0 0;
+}
+:root .sheet-panel .grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgb(60 60 67 / 0.3);
+}
+:root .sheet-panel .drawer-head h2 {
+  font-size: 1.06rem;
+  font-weight: 600;
+}
+
+/* ───────────── Barras: translúcidas, con filete fino ───────────── */
+@media (max-width: 900px) {
+  :root .topbar {
+    background: rgb(249 249 249 / 0.88);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--ios-separador);
+    box-shadow: none;
+  }
+  :root .bottom-nav {
+    background: rgb(249 249 249 / 0.92);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    border-top: 0.5px solid var(--ios-separador);
+    box-shadow: none;
+  }
+  :root .bottom-nav .tab {
+    color: #8e8e93;
+    background: none;
+    font-size: 0.66rem;
+    font-weight: 500;
+  }
+  :root .bottom-nav .tab.active {
+    color: var(--tinte);
+    background: none;
+  }
+  :root .bottom-nav .tab.active svg,
+  :root .bottom-nav .tab.active > :first-child {
+    background: none;
+    color: var(--tinte);
+  }
+}
+
+/* ───────────── Menú: lista agrupada como Ajustes del iPhone ───────────── */
+.ios-menu {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.ios-head {
+  margin: 14px 16px 6px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ios-texto-2);
+}
+.ios-group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.ios-group li + li .ios-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 60px;
+  right: 0;
+  border-top: 0.5px solid var(--ios-separador);
+}
+.ios-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px 1fr auto auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px 8px 16px;
+  border: 0;
+  background: #fff;
+  color: var(--ios-texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ios-row:active {
+  background: #e5e5ea;
+}
+.ios-row.active {
+  background: var(--tinte-suave);
+}
+.ios-label {
+  display: grid;
+  font-size: 1.02rem;
+  line-height: 1.25;
+}
+.ios-label small {
+  font-size: 0.8rem;
+  color: var(--ios-texto-2);
+}
+.ios-ico {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: #fff;
+  background: #34a35c;
+}
+.ios-ico.mt-verde {
+  background: #2f9e57;
+}
+.ios-ico.mt-azul {
+  background: #0a84ff;
+}
+.ios-ico.mt-rojo {
+  background: #ff3b30;
+}
+.ios-ico.mt-ambar {
+  background: #ff9500;
+}
+.ios-ico.mt-violeta {
+  background: #af52de;
+}
+.ios-ico.mt-gris {
+  background: #8e8e93;
+}
+.ios-chev {
+  color: #c4c4c7;
+  transition: transform 200ms var(--curva, ease);
+}
+.ios-chev.open {
+  transform: rotate(180deg);
+}
+.ios-detail {
+  color: var(--ios-texto-2);
+  font-size: 0.95rem;
+}
+.ios-soon {
+  font-size: 0.7rem;
+  color: var(--ios-texto-2);
+}
+.ios-link {
+  justify-self: center;
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: var(--tinte);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+:root .sheet-panel .account {
+  border-radius: 12px;
+  background: #fff;
+  border: 0;
+}
+:root .sheet-panel .sheet-actions .btn {
+  min-height: 50px;
+  background: #fff;
+}
+
+/* Menú lateral del computador: «Más herramientas» y el cambio de modo. */
+.nav.nav-more {
+  width: 100%;
+  margin-top: 4px;
+}
+.nav-chev {
+  margin-left: auto;
+  transition: transform 200ms var(--curva, ease);
+}
+.nav-chev.open {
+  transform: rotate(180deg);
+}
+.nav-list.nav-sub {
+  margin-top: 2px;
+}
+.nav-mode {
+  display: block;
+  margin: 10px 0 12px 16px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--tinte);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+:root .shell .sidebar .nav.active {
+  background: var(--tinte);
+  color: #fff;
+}
+:root .shell .sidebar .nav.active svg {
+  color: #fff;
+}
+
+/* ───────────── Inicio y pantallas de resumen ───────────── */
+:root .page-dash .dash-tile,
+:root .page-dash [class*="dt-card"],
+:root .page-dash .dash-health {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+/* ───────────── Etiquetas e insignias: cápsulas suaves ───────────── */
+:root .kit-badge,
+:root .pa-count {
+  border-radius: 999px;
+}
+:root .banner {
+  border-radius: 12px;
+  border: 0;
+}
+
+/* ───────────── Interruptores de iOS en las casillas de las listas ───────────── */
+:root .tr-opt,
+:root .nb-list li {
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+}
+:root .tr-opt.on {
+  background: var(--tinte-suave);
+}
+
+/* ───────────── Ajustes finos del estilo iPhone ───────────── */
+@media (max-width: 900px) {
+  /* Formularios: barra superior clara con el título centrado, como una hoja de iOS. */
+  :root .dialog.dialog-form .dialog-head {
+    border-radius: 0;
+    background: rgb(249 249 249 / 0.94);
+    color: var(--ios-texto);
+    border-bottom: 0.5px solid var(--ios-separador);
+    padding-bottom: 10px;
+  }
+  :root .dialog.dialog-form .dialog-head h2 {
+    color: var(--ios-texto);
+    font-weight: 600;
+  }
+  :root .dialog.dialog-form .dialog-head .icon-btn {
+    border-radius: 999px;
+    background: var(--ios-relleno);
+    color: var(--ios-texto-2);
+  }
+  :root .dialog.dialog-form .dialog-actions {
+    border-radius: 0;
+    background: rgb(249 249 249 / 0.94);
+    border-top: 0.5px solid var(--ios-separador);
+  }
+}
+
+/* Tarjetas del Inicio: sin bordes, como los widgets del iPhone. */
+:root .page-dash .dash-tile,
+:root .page-dash .dash-health {
+  border-color: transparent;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+/* Animales en el celular: botón «Nuevo» plano y resumen sin borde. */
+:root .herd-new {
+  background: var(--tinte);
+  box-shadow: none;
+  border-radius: 999px;
+}
+:root .herd-sum,
+:root .herd-tools .chip-btn {
+  border-color: transparent;
+  box-shadow: none;
+}
+:root .herd-sum {
+  background: #fff;
+  border-radius: 14px;
+}

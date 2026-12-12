@@ -590,4 +590,29 @@ export const canSeeModule = (k: ModuleKey, role: Role | null): boolean => {
 export const modulesFor = (role: Role | null): ModuleDef[] =>
   MODULES.filter((m) => canSeeModule(m.key, role));
 
+/**
+ * Modo sencillo: lo que se ve primero en el menú. Lo del día a día de cualquier finca, más los
+ * accesos fijos del rol (el técnico, por ejemplo, vive en Expediente y Asistencia).
+ */
+export const ESSENTIAL: ModuleKey[] = [
+  "inicio",
+  "animales",
+  "produccion",
+  "reproduccion",
+  "sanidad",
+  "economia",
+  "configuracion",
+];
+
+export function splitMenu(
+  list: ModuleDef[],
+  role: Role | null,
+): { main: ModuleDef[]; more: ModuleDef[] } {
+  const keep = new Set<ModuleKey>([...ESSENTIAL, ...((role && ROLE_TABS[role]) ?? [])]);
+  return {
+    main: list.filter((m) => keep.has(m.key)),
+    more: list.filter((m) => !keep.has(m.key)),
+  };
+}
+
 export { Leaf };
