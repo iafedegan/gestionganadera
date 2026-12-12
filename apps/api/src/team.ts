@@ -21,7 +21,8 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 /** Normaliza lo que escribe la persona: mayúsculas y sin guiones ni espacios. */
 export const normalizeCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-function newCode(): string {
+/** Código de 10 caracteres sin letras confundibles: se dicta por teléfono o se escribe a mano. */
+export function newCode(): string {
   const bytes = randomBytes(10);
   let out = "";
   for (const b of bytes) out += ALPHABET[b % ALPHABET.length];

@@ -42,6 +42,7 @@ import { type Permission, can } from "@ganaderia/domain";
 export type ModuleKey =
   | "inicio"
   | "proyeccion"
+  | "comparacion"
   | "animales"
   | "expediente"
   | "trazabilidad"
@@ -89,6 +90,7 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { key: "inicio", label: "Inicio", short: "Inicio", icon: Home },
   { key: "proyeccion", label: "Proyección", short: "Proyección", icon: TrendingUp },
+  { key: "comparacion", label: "Comparación regional", short: "Región", icon: UsersRound },
   { key: "animales", label: "Animales", short: "Animales", icon: PawPrint },
   { key: "expediente", label: "Expediente de la finca", short: "Expediente", icon: FolderOpen },
   { key: "trazabilidad", label: "Trazabilidad y bosque", short: "Trazabilidad", icon: Trees },
@@ -523,6 +525,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
   mayordomo: [
     "inicio",
     "proyeccion",
+    "comparacion",
     "animales",
     "produccion",
     "reproduccion",
@@ -536,6 +539,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
   veterinario: [
     "inicio",
     "proyeccion",
+    "comparacion",
     "animales",
     "sanidad",
     "reproduccion",
@@ -555,6 +559,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
   tecnico: [
     "inicio",
     "proyeccion",
+    "comparacion",
     "animales",
     "expediente",
     "trazabilidad",

@@ -8,10 +8,12 @@ import {
   validateRegistration,
 } from "@ganaderia/domain";
 import {
+  ArrowLeftRight,
   Baby,
   Building2,
   CalendarCheck,
   CalendarDays,
+  Camera,
   ChevronRight,
   Cloud,
   CloudOff,
@@ -39,6 +41,9 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } 
 import { ClinicalHistory, MilkHistory, ReproductiveHistory, WeightHistory } from "./AnimalHistory";
 import { AnimalList, HerdSummary, QuickViews } from "./AnimalList";
 import { FarmDialog } from "./FarmForm";
+import { ImportAnimalsDialog } from "./ImportAnimals";
+import { NotebookScanDialog } from "./NotebookScan";
+import { TransfersDialog } from "./Traspasos";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { art } from "./art";
 import { PageHead } from "./components";
@@ -119,6 +124,9 @@ export function AnimalsScreen() {
   const [rows, setRows] = useState<LocalAnimal[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+  const [scanning, setScanning] = useState(false);
   useIntent("animales", ["registrar"] as const, () => setRegistering(true));
   const [creatingFarm, setCreatingFarm] = useState(false);
   const [herd, setHerd] = useState<LocalHerdAnimal[]>([]);
@@ -151,6 +159,7 @@ export function AnimalsScreen() {
   const farmName = (id: string) => farms.find((f) => f.id === id)?.name ?? "—";
   const canRegister = role !== null && can(role, "animal.write");
   const canCreateFarm = role !== null && can(role, "farm.write");
+  const canRecordEvents = role !== null && can(role, "event.write");
   const info = useMemo(() => animalInfo(events, todayLocal()), [events]);
   const births = useMemo(() => new Map(herd.map((a) => [a.id, a.birthDate])), [herd]);
   const farmHerd = farmId ? herd.filter((a) => a.farmId === farmId) : herd;
@@ -204,6 +213,26 @@ export function AnimalsScreen() {
             </span>
           }
         />
+      )}
+
+      {mobile && (canRecordEvents || canRegister || canCreateFarm) && farms.length > 0 && (
+        <div className="herd-tools">
+          {canRecordEvents && herd.length > 0 && (
+            <button type="button" className="chip-btn" onClick={() => setScanning(true)}>
+              <Camera size={16} aria-hidden="true" /> Foto del cuaderno
+            </button>
+          )}
+          {canRegister && (
+            <button type="button" className="chip-btn" onClick={() => setImporting(true)}>
+              <Upload size={16} aria-hidden="true" /> Importar Excel
+            </button>
+          )}
+          {canCreateFarm && (
+            <button type="button" className="chip-btn" onClick={() => setTransferring(true)}>
+              <ArrowLeftRight size={16} aria-hidden="true" /> Traspasos
+            </button>
+          )}
+        </div>
       )}
 
       <HerdSummary
@@ -318,9 +347,36 @@ export function AnimalsScreen() {
             <PlusCircle size={20} aria-hidden="true" /> Registrar animal
           </button>
         )}
-        <button type="button" className="btn btn-ghost" disabled title="Disponible en la semana 12">
-          <Upload size={20} aria-hidden="true" /> Importar datos
-        </button>
+        {canRegister && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={farms.length === 0}
+            onClick={() => setImporting(true)}
+          >
+            <Upload size={20} aria-hidden="true" /> Importar Excel
+          </button>
+        )}
+        {canRecordEvents && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={herd.length === 0}
+            onClick={() => setScanning(true)}
+          >
+            <Camera size={20} aria-hidden="true" /> Foto del cuaderno
+          </button>
+        )}
+        {canCreateFarm && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={farms.length === 0}
+            onClick={() => setTransferring(true)}
+          >
+            <ArrowLeftRight size={20} aria-hidden="true" /> Traspasos
+          </button>
+        )}
         <button type="button" className="btn btn-ghost" disabled title="Disponible en la semana 6">
           <Scale size={20} aria-hidden="true" /> Iniciar pesaje
         </button>
@@ -524,6 +580,9 @@ export function AnimalsScreen() {
       )}
 
       {registering && <RegisterDialog onClose={() => setRegistering(false)} />}
+      {importing && <ImportAnimalsDialog onClose={() => setImporting(false)} />}
+      {transferring && <TransfersDialog onClose={() => setTransferring(false)} />}
+      {scanning && <NotebookScanDialog onClose={() => setScanning(false)} />}
       {creatingFarm && <FarmDialog onClose={() => setCreatingFarm(false)} />}
     </section>
   );

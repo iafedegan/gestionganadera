@@ -9,6 +9,7 @@ describe("menú por perfil", () => {
     expect(keys("veterinario")).toEqual([
       "inicio",
       "proyeccion",
+      "comparacion",
       "animales",
       "produccion",
       "reproduccion",
@@ -39,6 +40,6 @@ describe("menú por perfil", () => {
     expect(keys("admin_entidad")).toEqual(
       expect.arrayContaining(["economia", "ventas", "compras", "personal", "noticias"]),
     );
-    expect(keys("propietario")).toHaveLength(21);
+    expect(keys("propietario")).toHaveLength(22);
   });
 });

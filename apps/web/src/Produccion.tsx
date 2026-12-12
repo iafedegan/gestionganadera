@@ -1,5 +1,6 @@
-import { Droplets, Milk, Scale, TestTube } from "lucide-react";
+import { Camera, Droplets, Milk, Scale, TestTube } from "lucide-react";
 import { useMemo, useState } from "react";
+import { NotebookScanDialog } from "./NotebookScan";
 import { PageHead } from "./components";
 import {
   GROWTH_REF,
@@ -102,6 +103,7 @@ export function ProduccionScreen() {
   const [tab, setTab] = useState<Tab>("panel");
   const [sp, setSp] = useState<SpeciesF>("todos");
   const [open, setOpen] = useState<"ordeno" | "calidad" | "peso" | null>(null);
+  const [scanning, setScanning] = useState(false);
   useIntent("produccion", ["ordeno", "peso"] as const, setOpen);
   const [picked, setAnimal] = useState("");
   const animal = picked || (LACTATING[0]?.tag ?? "");
@@ -277,6 +279,11 @@ export function ProduccionScreen() {
             >
               Registrar ordeño
             </button>
+            {herd.real && (
+              <button type="button" className="btn btn-ghost" onClick={() => setScanning(true)}>
+                <Camera size={18} aria-hidden="true" /> Foto del cuaderno
+              </button>
+            )}
             <button type="button" className="btn btn-ghost" onClick={() => setOpen("calidad")}>
               Control de calidad
             </button>
@@ -940,6 +947,7 @@ export function ProduccionScreen() {
           onClose={() => setOpen(null)}
         />
       )}
+      {scanning && <NotebookScanDialog onClose={() => setScanning(false)} />}
     </section>
   );
 }

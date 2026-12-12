@@ -1313,6 +1313,9 @@ export const ErrorCodes = {
   COMPARTIR_REQUERIDO: "COMPARTIR_REQUERIDO",
   SIN_ACCESO: "SIN_ACCESO",
   NO_ENCONTRADO: "NO_ENCONTRADO",
+  TRASPASO_INVALIDO: "TRASPASO_INVALIDO",
+  TRASPASO_ABIERTO: "TRASPASO_ABIERTO",
+  TRASPASO_ESTADO: "TRASPASO_ESTADO",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
@@ -1599,4 +1602,167 @@ export interface CommunityReplyDto {
 export interface CommunityThreadDto {
   post: CommunityPostDto;
   replies: CommunityReplyDto[];
+}
+
+/* ───────────── Traspaso de animales entre ganaderías (venta con historial) ───────────── */
+
+/** El vendedor elige los animales de una finca y recibe un código para el comprador. */
+export const TransferCreate = z.object({
+  organizationId: uuid,
+  farmId: uuid,
+  animalIds: z.array(uuid).min(1).max(200),
+  note: z.string().trim().max(300).optional(),
+});
+export type TransferCreate = z.infer<typeof TransferCreate>;
+
+/** El comprador escribe el código y escoge la finca donde llegan los animales. */
+export const TransferAccept = z.object({
+  organizationId: uuid,
+  farmId: uuid,
+  code: z.string().trim().min(6).max(20),
+});
+export type TransferAccept = z.infer<typeof TransferAccept>;
+
+export const TransferAction = z.object({ organizationId: uuid });
+export type TransferAction = z.infer<typeof TransferAction>;
+
+/** «vencida»: el comprador no aceptó a tiempo (se calcula, no se guarda). */
+export type TransferStatus =
+  | "pendiente"
+  | "aceptada"
+  | "completada"
+  | "cancelada"
+  | "rechazada"
+  | "vencida";
+
+export interface TransferAnimalDto {
+  tag: string;
+  species: Species;
+  sex: Sex;
+  category: Category;
+  birthDate: string | null;
+  /** Registros de su historia que viajan con el animal. */
+  events: number;
+}
+
+export interface TransferDto {
+  id: string;
+  /** Quién soy en este traspaso: el que entrega o el que recibe. */
+  side: "vende" | "compra";
+  status: TransferStatus;
+  sellerOrganization: string;
+  sellerFarm: string;
+  buyerOrganization: string | null;
+  buyerFarm: string | null;
+  animals: TransferAnimalDto[];
+  note: string | null;
+  createdAt: string;
+  expiresAt: string;
+  acceptedAt: string | null;
+  completedAt: string | null;
+}
+
+/** Lo que ve el comprador con el código, antes de aceptar. */
+export interface TransferPreview {
+  id: string;
+  sellerOrganization: string;
+  sellerFarm: string;
+  animals: TransferAnimalDto[];
+  note: string | null;
+  expiresAt: string;
+}
+
+/* ───────────── Foto del cuaderno de campo → registros ───────────── */
+
+/** Foto de la planilla ya reducida en el dispositivo (JPEG en base64, sin encabezado). */
+export const NotebookReadRequest = z.object({
+  organizationId: uuid,
+  image: z
+    .string()
+    .min(200)
+    .max(3_000_000)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  ownAi: OwnAi.optional(),
+});
+export type NotebookReadRequest = z.infer<typeof NotebookReadRequest>;
+
+const nbBase = {
+  tag: z.string().trim().min(1).max(40),
+  /** Nula si la planilla no trae fecha en esa línea: la app usa la fecha de la planilla. */
+  date: isoDate.nullable(),
+  /** La línea tal como se leyó, para que la persona la compare con su cuaderno. */
+  raw: z.string().trim().max(200),
+};
+
+/** Lo que la IA puede proponer desde un cuaderno. Los tratamientos no: exigen retiro y responsable. */
+export const NotebookEntry = z.discriminatedUnion("type", [
+  z.object({
+    ...nbBase,
+    type: z.literal("leche"),
+    liters: z.number().positive().max(120),
+    shift: z.enum(["Mañana", "Tarde"]).nullable(),
+  }),
+  z.object({ ...nbBase, type: z.literal("peso"), kg: z.number().positive().max(2000) }),
+  z.object({
+    ...nbBase,
+    type: z.literal("servicio"),
+    via: z.enum(["IA", "Monta", "Transferencia de embrión"]).nullable(),
+    sire: z.string().trim().max(60).nullable(),
+  }),
+  z.object({ ...nbBase, type: z.literal("dx"), result: z.enum(["Preñada", "Vacía", "Dudosa"]) }),
+  z.object({
+    ...nbBase,
+    type: z.literal("parto"),
+    calfTag: z.string().trim().max(40).nullable(),
+    calfSex: z.enum(["Hembra", "Macho"]).nullable(),
+  }),
+  z.object({ ...nbBase, type: z.literal("celo") }),
+  z.object({ ...nbBase, type: z.literal("secado") }),
+]);
+export type NotebookEntry = z.infer<typeof NotebookEntry>;
+
+export interface NotebookReadReply {
+  entries: NotebookEntry[];
+  /** Líneas que no se pudieron leer con certeza: la persona las registra a mano. */
+  unreadable: string[];
+  remaining: number | null;
+}
+
+/* ───────────── Comparación con fincas de la región ───────────── */
+
+export type BenchmarkKey = "prenez" | "leche" | "gdp" | "iep";
+
+export interface BenchmarkPeersDto {
+  /** Con quién se compara: el departamento o, si allí hay pocas fincas, todo el país. */
+  scope: "region" | "pais";
+  label: string;
+  /** Fincas con datos suficientes en el grupo (nunca menos del mínimo de anonimato). */
+  n: number;
+  p25: number;
+  median: number;
+  p75: number;
+}
+
+export interface BenchmarkMetricDto {
+  key: BenchmarkKey;
+  label: string;
+  unit: string;
+  /** Qué es mejor: un valor alto (preñez, leche, ganancia) o bajo (intervalo entre partos). */
+  better: "alto" | "bajo";
+  /** Cómo se calcula, en palabras, para mostrarlo junto al número. */
+  formula: string;
+  mine: number | null;
+  peers: BenchmarkPeersDto | null;
+}
+
+export interface BenchmarkDto {
+  species: Species;
+  region: string | null;
+  /** La ganadería aporta sus datos (anónimos) al análisis: requisito para ver a las demás. */
+  contributes: boolean;
+  /** Solo datos de las cuentas de muestra (la demostración nunca se mezcla con fincas reales). */
+  sample: boolean;
+  metrics: BenchmarkMetricDto[];
+  generatedAt: string;
 }

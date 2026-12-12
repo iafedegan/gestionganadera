@@ -1,6 +1,7 @@
 import { isDryOffDue } from "@ganaderia/domain";
 import { Baby, CalendarClock, Heart, Stethoscope, Syringe } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BancoGenetico, itemLabel, useGeneticBank } from "./Genetica";
 import { PageHead } from "./components";
 import {
   PARAMS,
@@ -40,10 +41,14 @@ import {
   today,
   useStore,
 } from "./kit";
+import { type GenItem, availableFor, sireLabel } from "./lib/genetics";
 import { useIntent } from "./lib/intent";
 import { useApp } from "./state";
 
-type Tab = "panel" | "hembras" | "agenda" | "indicadores" | "eventos" | "calculadora";
+type Tab = "panel" | "hembras" | "agenda" | "indicadores" | "eventos" | "genetica" | "calculadora";
+
+/** Opción del selector del banco genético que no descuenta nada. */
+const SIN_BANCO = "No usar el banco genético";
 type Kind = "servicio" | "celo" | "dx" | "parto" | "aborto" | "secado";
 
 const STATUS_TONE: Record<RepStatus, Tone> = {
@@ -59,6 +64,7 @@ const STATUS_TONE: Record<RepStatus, Tone> = {
 function formFor(
   kind: Kind,
   tagOptions: string[],
+  bancoOptions: string[] = [],
 ): { title: string; fields: FField[]; sub: string } {
   const tag: FField = { name: "tag", label: "Hembra", type: "select", options: tagOptions };
   const fecha: FField = { name: "fecha", label: "Fecha", type: "date" };
@@ -76,12 +82,27 @@ function formFor(
             type: "select",
             options: ["IA", "Monta", "Transferencia de embrión"],
           },
+          ...(bancoOptions.length > 0
+            ? [
+                {
+                  name: "banco",
+                  label: "Pajilla o embrión del banco genético",
+                  type: "select" as const,
+                  options: [SIN_BANCO, ...bancoOptions],
+                  help: "Descuenta una unidad del banco y anota el toro en el servicio.",
+                },
+              ]
+            : []),
           {
             name: "macho",
-            label: "Reproductor o pajilla",
+            label:
+              bancoOptions.length > 0
+                ? "Reproductor (si no viene del banco)"
+                : "Reproductor o pajilla",
             type: "text",
             spokenAsTag: true,
             placeholder: "Ej. HOL-221 o TORO-02",
+            ...(bancoOptions.length > 0 ? { required: false } : {}),
           },
           {
             name: "obs",
@@ -235,6 +256,7 @@ export function ReproduccionScreen() {
   const herd = useHerdData();
   const { females, speciesOf } = herd;
   const [sample, add, reset] = useStore<RepEvent>("rep", REP_SEED);
+  const bank = useGeneticBank();
   const events = herd.real ? herd.rep : sample;
   const [tab, setTab] = useState<Tab>("panel");
   const [sp, setSp] = useState<SpeciesF>("todos");
@@ -513,14 +535,58 @@ export function ReproduccionScreen() {
     );
   };
 
-  const save = (v: Record<string, string>) => {
+  /** Material del banco elegido en el servicio, ya validado contra el tipo de servicio. */
+  const bancoPick = (v: Record<string, string>): GenItem | null | "error" => {
+    if (form !== "servicio" || !v.banco || v.banco === SIN_BANCO) return null;
+    const item = bank.items.find((i) => itemLabel(i, bank.stock.get(i.id) ?? 0) === v.banco);
+    if (!item || (bank.stock.get(item.id) ?? 0) < 1) {
+      notify("Ese material ya no tiene existencias en el banco.", "warn");
+      return "error";
+    }
+    const esperado =
+      v.via === "IA" ? "Pajilla" : v.via === "Transferencia de embrión" ? "Embrión" : null;
+    if (item.tipo !== esperado) {
+      notify(
+        v.via === "Monta"
+          ? "La monta natural no usa el banco genético: deje «No usar el banco genético»."
+          : `Para ${v.via === "IA" ? "inseminación" : "transferencia"} elija ${esperado === "Pajilla" ? "una pajilla" : "un embrión"}.`,
+        "warn",
+      );
+      return "error";
+    }
+    return item;
+  };
+
+  const save = (input: Record<string, string>) => {
     if (!form) return;
+    const item = bancoPick(input);
+    if (item === "error") return;
+    const v = { ...input };
+    if (form === "servicio") {
+      v.macho = (v.macho ?? "").trim() || (item ? sireLabel(item) : "");
+      if (!v.macho) {
+        notify("Escriba el reproductor o elija una pajilla del banco genético.", "warn");
+        return;
+      }
+    }
+    const useBank = () => {
+      if (!item) return;
+      bank.addMov({
+        id: crypto.randomUUID(),
+        itemId: item.id,
+        fecha: v.fecha ?? iso(today()),
+        tipo: "Uso",
+        cantidad: 1,
+        animal: v.tag ?? "",
+      });
+    };
     if (herd.real) {
-      saveReal(form, v).catch((err: unknown) =>
+      saveReal(form, v).then(useBank, (err: unknown) =>
         notify(err instanceof Error ? err.message : "No se pudo guardar el evento.", "warn"),
       );
       return;
     }
+    useBank();
     const e: RepEvent = { tipo: form, tag: v.tag ?? "", fecha: v.fecha ?? iso(today()) };
     for (const k of ["via", "macho", "resultado", "cria", "sexo", "peso", "obs"] as const)
       if (v[k]) e[k] = v[k];
@@ -540,7 +606,14 @@ export function ReproduccionScreen() {
   const tagOptions = herd.real
     ? females.map((a) => a.tag)
     : females.filter((a) => a.cat !== "Novilla" || a.weight > 330).map((a) => a.tag);
-  const cfg = form ? formFor(form, tagOptions) : null;
+  const bancoOptions =
+    form === "servicio"
+      ? [
+          ...availableFor("IA", bank.items, bank.stock),
+          ...availableFor("Transferencia de embrión", bank.items, bank.stock),
+        ].map((i) => itemLabel(i, bank.stock.get(i.id) ?? 0))
+      : [];
+  const cfg = form ? formFor(form, tagOptions, bancoOptions) : null;
 
   // Calculadora
   const [cSp, setCSp] = useState<Species>("bovino");
@@ -598,6 +671,7 @@ export function ReproduccionScreen() {
           { key: "agenda", label: "Agenda", badge: agenda.length },
           { key: "indicadores", label: "Indicadores" },
           { key: "eventos", label: "Eventos" },
+          { key: "genetica", label: "Banco genético" },
           { key: "calculadora", label: "Calculadora" },
         ]}
       />
@@ -923,6 +997,8 @@ export function ReproduccionScreen() {
           />
         </Panel>
       )}
+
+      {tab === "genetica" && <BancoGenetico bank={bank} events={events} />}
 
       {tab === "calculadora" && (
         <Panel

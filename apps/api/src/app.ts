@@ -22,6 +22,7 @@ import {
   ForestCheckRequest,
   InvitationCreate,
   LoginRequest,
+  NotebookReadRequest,
   OnboardingRequest,
   PushRequest,
   RecommendationCreate,
@@ -31,6 +32,9 @@ import {
   RegisterRequest,
   TechCaseCreate,
   TechMessageCreate,
+  TransferAccept,
+  TransferAction,
+  TransferCreate,
   UrgentAlertCreate,
   UrgentMessageCreate,
   VetAdd,
@@ -58,6 +62,7 @@ import {
   type Membership,
   REMEMBER_HOURS,
   extendSession,
+  farmScope,
   grants,
   login,
   logout,
@@ -67,6 +72,7 @@ import {
   resolveSession,
   toSessionDto,
 } from "./auth.js";
+import { benchmark } from "./benchmark.js";
 import { clearDirect, directMedia, listContacts, listDirect, sendDirect } from "./chats.js";
 import {
   createPost,
@@ -107,8 +113,9 @@ import {
   staffInbox,
   verifyRecommendation,
 } from "./extension.js";
+import { NOTEBOOK_PROMPT, notebookMessages, parseNotebook } from "./notebook.js";
 import { deleteUsers, isPlatformAdmin, platformOverview } from "./platformAdmin.js";
-import { createFarm, listFarms, pull, push, updateFarm } from "./sync.js";
+import { createFarm, listFarms, pull, push, todayIn, updateFarm } from "./sync.js";
 import {
   acceptInvitation,
   addVet,
@@ -119,6 +126,15 @@ import {
   removeMember,
   revokeInvitation,
 } from "./team.js";
+import {
+  type TransferFail,
+  acceptTransfer,
+  closeTransfer,
+  confirmTransfer,
+  createTransfer,
+  listTransfers,
+  previewTransfer,
+} from "./transfer.js";
 import { latestChecks, runCheck } from "./trazabilidad.js";
 import {
   ackUrgent,
@@ -200,6 +216,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const throttle = new LoginThrottle();
   const registerThrottle = new LoginThrottle();
   const inviteThrottle = new LoginThrottle();
+  const transferThrottle = new LoginThrottle();
   const demoLimit = new DemoRateLimit();
   await app.register(cookie);
 
@@ -531,6 +548,91 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return reply
       .code(r.reason === "no_existe" ? 404 : 400)
       .send({ error: "NO_PERMITIDO", message: msg });
+  });
+
+  /* ───────────── Traspaso de animales entre ganaderías ───────────── */
+
+  const transferFail = (reply: FastifyReply, r: TransferFail) =>
+    reply.code(r.status).send({ error: r.code, message: r.message });
+  const isDemoUser = (a: NonNullable<FastifyRequest["auth"]>) =>
+    a.user.email.endsWith("@demo.ganaderia.local");
+  const demoTransfer = (reply: FastifyReply) =>
+    reply.code(403).send({
+      error: ErrorCodes.PERMISO_DENEGADO,
+      message: "Las cuentas de muestra no traspasan animales: pruébelo con su ganadería.",
+    });
+  const badBody = (reply: FastifyReply, issues?: { message: string }[]) =>
+    reply
+      .code(400)
+      .send({ error: "VALIDACION", message: issues?.[0]?.message ?? "Datos inválidos." });
+  const uuidParam = z.object({ id: z.string().uuid() });
+
+  app.get("/v1/traspasos", { preHandler: requireSession }, async (req, reply) => {
+    const q = orgQuery.safeParse(req.query);
+    if (!q.success) return badBody(reply);
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const r = await listTransfers(db, a.memberships, q.data.organizationId);
+    return r.ok ? { items: r.items } : transferFail(reply, r);
+  });
+
+  app.post("/v1/traspasos", { preHandler: requireSession }, async (req, reply) => {
+    const body = TransferCreate.safeParse(req.body);
+    if (!body.success) return badBody(reply, body.error.issues);
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (isDemoUser(a)) return demoTransfer(reply);
+    const r = await createTransfer(db, a.user, a.memberships, body.data);
+    return r.ok
+      ? reply.code(201).send({ code: r.code, transfer: r.transfer })
+      : transferFail(reply, r);
+  });
+
+  app.get("/v1/traspasos/codigo/:code", { preHandler: requireSession }, async (req, reply) => {
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const key = `traspaso:${a.user.id}`;
+    if (transferThrottle.isLocked(key))
+      return reply
+        .code(429)
+        .send({ error: "BLOQUEADO", message: "Demasiados intentos. Espere 15 minutos." });
+    const code = String((req.params as { code?: string }).code ?? "").slice(0, 20);
+    const r = await previewTransfer(db, a.memberships, code);
+    if (!r.ok && r.status === 404) transferThrottle.fail(key);
+    return r.ok ? r.preview : transferFail(reply, r);
+  });
+
+  app.post("/v1/traspasos/aceptar", { preHandler: requireSession }, async (req, reply) => {
+    const body = TransferAccept.safeParse(req.body);
+    if (!body.success) return badBody(reply, body.error.issues);
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (isDemoUser(a)) return demoTransfer(reply);
+    const key = `traspaso:${a.user.id}`;
+    if (transferThrottle.isLocked(key))
+      return reply
+        .code(429)
+        .send({ error: "BLOQUEADO", message: "Demasiados intentos. Espere 15 minutos." });
+    const r = await acceptTransfer(db, a.user, a.memberships, body.data);
+    if (!r.ok && r.status === 404) transferThrottle.fail(key);
+    return r.ok ? { transfer: r.transfer } : transferFail(reply, r);
+  });
+
+  app.post("/v1/traspasos/:id/confirmar", { preHandler: requireSession }, async (req, reply) => {
+    const p = uuidParam.safeParse(req.params);
+    const body = TransferAction.safeParse(req.body);
+    if (!p.success || !body.success) return badBody(reply);
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (isDemoUser(a)) return demoTransfer(reply);
+    const r = await confirmTransfer(db, a.user, a.memberships, p.data.id, body.data);
+    return r.ok
+      ? { transfer: r.transfer, moved: r.moved, events: r.events }
+      : transferFail(reply, r);
+  });
+
+  app.post("/v1/traspasos/:id/cerrar", { preHandler: requireSession }, async (req, reply) => {
+    const p = uuidParam.safeParse(req.params);
+    const body = TransferAction.safeParse(req.body);
+    if (!p.success || !body.success) return badBody(reply);
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    const r = await closeTransfer(db, a.user, a.memberships, p.data.id, body.data);
+    return r.ok ? { transfer: r.transfer } : transferFail(reply, r);
   });
 
   app.post("/v1/onboarding", { preHandler: requireSession }, async (req, reply) => {
@@ -1547,6 +1649,109 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       });
     }
   });
+
+  /** Indicadores de la ganadería frente a fincas de su región (datos agregados y anónimos). */
+  app.get("/v1/comparacion", { preHandler: requireSession }, async (req, reply) => {
+    const q = orgQuery
+      .extend({ species: z.enum(["bovino", "bufalino"]).default("bovino") })
+      .safeParse(req.query);
+    if (!q.success)
+      return reply.code(400).send({ error: "VALIDACION", message: "Organización requerida." });
+    const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+    if (
+      !a.memberships.some(
+        (m) => m.organizationId === q.data.organizationId && can(m.role, "farm.read"),
+      )
+    )
+      return reply
+        .code(403)
+        .send({ error: ErrorCodes.PERMISO_DENEGADO, message: "Sin acceso a la organización." });
+    return benchmark(db, q.data.organizationId, q.data.species);
+  });
+
+  /** Foto del cuaderno: la IA propone registros y la persona los confirma en la aplicación. */
+  app.post(
+    "/v1/asistente/cuaderno",
+    { preHandler: requireSession, bodyLimit: 4_000_000 },
+    async (req, reply) => {
+      const a = req.auth as NonNullable<FastifyRequest["auth"]>;
+      const body = NotebookReadRequest.safeParse(req.body);
+      if (!body.success)
+        return reply.code(400).send({
+          error: ErrorCodes.VALIDACION,
+          message: "La foto no es válida o pesa demasiado.",
+        });
+      const orgId = body.data.organizationId;
+      if (!a.memberships.some((m) => m.organizationId === orgId && can(m.role, "event.write")))
+        return reply.code(403).send({
+          error: ErrorCodes.PERMISO_DENEGADO,
+          message: "Su perfil no registra eventos en esta ganadería.",
+        });
+      const own = await orgAi(db, orgId);
+      const ownKey = own ? openKey(own.key_cipher) : null;
+      const device = body.data.ownAi;
+      const model = device
+        ? geminiAsk(device.apiKey, device.model, opts.geminiFetch)
+        : own && ownKey
+          ? geminiAsk(ownKey, own.model, opts.geminiFetch)
+          : ask;
+      if (!model)
+        return reply.code(503).send({
+          error: ErrorCodes.ASISTENTE_NO_CONFIGURADO,
+          message: "La lectura con IA todavía no está activada en este servidor.",
+        });
+      if (!device && !(await takeQuota(db, orgId)))
+        return reply.code(429).send({
+          error: ErrorCodes.LIMITE_DIARIO,
+          message: `Su ganadería ya usó las ${DAILY_LIMIT} consultas de IA de hoy. Mañana puede seguir.`,
+        });
+      const scope = farmScope(a.memberships, orgId);
+      const tags = await db.tenant(orgId, (q) =>
+        q<{ tag: string }>(
+          `SELECT tag FROM animal WHERE status = 'activo'
+             AND ($1::uuid[] IS NULL OR farm_id = ANY($1::uuid[])) ORDER BY tag LIMIT 1000`,
+          [scope === "ALL" ? null : scope],
+        ),
+      );
+      const today = todayIn();
+      try {
+        const r = await model({
+          system: NOTEBOOK_PROMPT,
+          messages: notebookMessages(
+            body.data,
+            today,
+            tags.map((t) => t.tag),
+          ),
+        });
+        await recordTokens(db, orgId, r.inputTokens, r.outputTokens);
+        const parsed = r.refused ? null : parseNotebook(r.text, today);
+        if (!parsed)
+          return reply.code(422).send({
+            error: ErrorCodes.ASISTENTE_ERROR,
+            message:
+              "No se pudo leer la hoja. Tome la foto de frente, con buena luz y sin sombras.",
+          });
+        const [u] = await db.admin((q) =>
+          q<{ questions: number }>(
+            "SELECT questions FROM assistant_usage WHERE organization_id = $1 AND day = CURRENT_DATE",
+            [orgId],
+          ),
+        );
+        return {
+          ...parsed,
+          remaining: device ? null : Math.max(0, DAILY_LIMIT - (u?.questions ?? 0)),
+        };
+      } catch (err) {
+        req.log.error(err, "cuaderno");
+        return reply.code(502).send({
+          error: ErrorCodes.ASISTENTE_ERROR,
+          message: device
+            ? "Google no respondió con su clave. Revísela en Configuración."
+            : "La IA no respondió. Intente de nuevo en un momento.",
+        });
+      }
+    },
+  );
 
   // Zona de administración de la plataforma (solo lectura, solo PLATFORM_ADMINS).
   app.get("/v1/admin/overview", { preHandler: requireSession }, async (req, reply) => {

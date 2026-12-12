@@ -395,7 +395,7 @@ async function applyAnimalRegister(
 
 /* ───────────── Insumos y existencias (ERP 1) ───────────── */
 
-async function pushChange(
+export async function pushChange(
   q: Q,
   orgId: string,
   farmId: string,

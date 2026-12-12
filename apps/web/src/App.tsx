@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { ActivosScreen } from "./Activos";
 import { AdminPanel } from "./AdminPanel";
+import { ComparacionScreen } from "./Comparacion";
 import { ContabilidadScreen } from "./Contabilidad";
 import { ConsentGate } from "./Datos";
 import { EconomiaScreen } from "./Economia";
@@ -44,6 +45,7 @@ const SCREENS: Partial<Record<ModuleKey, (go: (m: ModuleKey) => void) => ReactNo
   sanidad: () => <SanidadScreen />,
   pasturas: () => <PasturasScreen />,
   proyeccion: () => <ProyeccionScreen />,
+  comparacion: (go) => <ComparacionScreen onModule={go} />,
   economia: () => <EconomiaScreen />,
   asistencia: () => <ExtensionScreen />,
   ventas: () => <VentasScreen />,

@@ -53,6 +53,8 @@ export async function checkGemini(
   }
 }
 
+type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
 export function geminiAsk(key: string, model: string, doFetch: typeof fetch = fetch): AskFn {
   return async ({ system, messages }) => {
     const res = await doFetch(`${BASE}/models/${model}:generateContent`, {
@@ -63,7 +65,17 @@ export function geminiAsk(key: string, model: string, doFetch: typeof fetch = fe
         systemInstruction: { parts: [{ text: system }] },
         contents: messages.map((m) => ({
           role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: typeof m.content === "string" ? m.content : "" }],
+          // Texto e imágenes (la foto del cuaderno viaja como inlineData).
+          parts:
+            typeof m.content === "string"
+              ? [{ text: m.content }]
+              : m.content.flatMap((b): GeminiPart[] =>
+                  b.type === "text"
+                    ? [{ text: b.text }]
+                    : b.type === "image" && b.source.type === "base64"
+                      ? [{ inlineData: { mimeType: b.source.media_type, data: b.source.data } }]
+                      : [],
+                ),
         })),
         generationConfig: { maxOutputTokens: 8192 },
       }),

@@ -8131,3 +8131,318 @@ a.btn.btn-ghost {
   justify-content: center;
   margin-top: 8px;
 }
+
+/* ───────────── Importar inventario desde Excel ───────────── */
+.import-pick {
+  position: relative;
+  width: 100%;
+  justify-content: center;
+  margin: 8px 0;
+  cursor: pointer;
+}
+.import-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0;
+  font-weight: 600;
+}
+.import-sum span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.import-ok {
+  color: var(--estado-exito);
+}
+.import-bad {
+  color: var(--estado-error);
+}
+.import-errors {
+  max-height: 260px;
+  overflow: auto;
+}
+.import-errors td {
+  vertical-align: top;
+  font-size: 0.9rem;
+}
+
+/* ───────────── Banco genético ───────────── */
+.gen-termos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.gen-termos li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+
+/* ───────────── Traspaso de animales ───────────── */
+.tr-pick {
+  display: grid;
+  gap: 6px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 2px;
+}
+.tr-opt {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.tr-opt.on {
+  border-color: var(--estado-exito);
+  background: color-mix(in srgb, var(--estado-exito) 8%, transparent);
+}
+.tr-opt span,
+.tr-animals span,
+.tr-animals small {
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+}
+.tr-animals,
+.tr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.tr-animals li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--borde);
+}
+.tr-list li {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+}
+.tr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tr-actions,
+.tr-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tr-confirm p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+/* ───────────── Foto del cuaderno ───────────── */
+.import-pick.disabled {
+  opacity: 0.7;
+  pointer-events: none;
+}
+.nb-defaults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+.nb-defaults label {
+  flex: 1 1 140px;
+}
+.nb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 360px;
+  overflow: auto;
+}
+.nb-list li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+}
+.nb-list li > label {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.nb-list li.nb-off {
+  opacity: 0.75;
+}
+.nb-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--estado-error);
+}
+.nb-unread {
+  margin-top: 10px;
+}
+.nb-unread ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--texto-suave);
+}
+
+/* ───────────── Comparación regional ───────────── */
+.cmp-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cmp-lock {
+  flex-wrap: wrap;
+}
+.cmp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+.cmp-card {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.cmp-mine {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-mine small {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--texto-suave);
+}
+.cmp-bar {
+  position: relative;
+  height: 22px;
+  margin: 6px 0 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto-suave) 14%, transparent);
+}
+.cmp-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto-suave) 32%, transparent);
+}
+.cmp-median {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--texto);
+}
+.cmp-me {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 2px solid var(--superficie);
+  box-shadow: 0 0 0 1px var(--texto);
+}
+.cmp-me.t-verde {
+  background: #1f7a4d;
+}
+.cmp-me.t-ambar {
+  background: #c98a12;
+}
+.cmp-me.t-rojo {
+  background: #c0392b;
+}
+.cmp-me.t-gris {
+  background: #7b857f;
+}
+.cmp-st {
+  margin: 0;
+  font-weight: 600;
+}
+.plain-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.import-help {
+  margin: 0 0 4px;
+  font-size: 0.88rem;
+  color: var(--texto-suave);
+}
+.gen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.cmp-title {
+  margin: 0;
+  font-size: 1rem;
+}
+.cmp-st.t-verde {
+  color: #1f7a4d;
+}
+.cmp-st.t-ambar {
+  color: #9a6a0c;
+}
+.cmp-st.t-rojo {
+  color: #c0392b;
+}
+.cmp-st.t-gris {
+  color: var(--texto-suave);
+  font-weight: 500;
+}
+fieldset.plain-fieldset {
+  background: none;
+  box-shadow: none;
+}
+.herd-tools {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.herd-tools .chip-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}

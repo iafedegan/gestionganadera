@@ -7,6 +7,7 @@ import type {
   AulaProgressDto,
   AulaQuizDto,
   AulaQuizResultDto,
+  BenchmarkDto,
   ChatContact,
   CommunityPostCreate,
   CommunityPostDto,
@@ -34,6 +35,8 @@ import type {
   InvitationPreview,
   MyCourseDto,
   NewsItemDto,
+  NotebookReadReply,
+  NotebookReadRequest,
   OnboardingRequest,
   PullResponse,
   PushResponse,
@@ -52,6 +55,10 @@ import type {
   TechCaseCreate,
   TechCaseDto,
   TechCaseThreadDto,
+  TransferAccept,
+  TransferCreate,
+  TransferDto,
+  TransferPreview,
   UrgentAlertCreate,
   UrgentAlertDto,
   UrgentMessageCreate,
@@ -357,10 +364,37 @@ export const api = {
     request<AiConfigDto>("GET", `/v1/assistant/config?organizationId=${orgId}`),
   saveAiConfig: (input: AiConfigInput) =>
     request<AiConfigDto>("PUT", "/v1/assistant/config", input),
+  benchmark: (organizationId: string, species: "bovino" | "bufalino") =>
+    request<BenchmarkDto>(
+      "GET",
+      `/v1/comparacion?organizationId=${organizationId}&species=${species}`,
+    ),
+  readNotebook: (input: NotebookReadRequest) =>
+    request<NotebookReadReply>("POST", "/v1/asistente/cuaderno", input, {
+      timeoutMs: 150_000,
+      keep5xx: true,
+    }),
   ask: (input: AssistantRequest) =>
     request<AssistantReply>("POST", "/v1/assistant", input, { timeoutMs: 120_000, keep5xx: true }),
   team: (organizationId: string) =>
     request<TeamDto>("GET", `/v1/team?organizationId=${organizationId}`),
+  transfers: (organizationId: string) =>
+    request<{ items: TransferDto[] }>("GET", `/v1/traspasos?organizationId=${organizationId}`),
+  createTransfer: (input: TransferCreate) =>
+    request<{ code: string; transfer: TransferDto }>("POST", "/v1/traspasos", input),
+  previewTransfer: (code: string) =>
+    request<TransferPreview>("GET", `/v1/traspasos/codigo/${encodeURIComponent(code.trim())}`),
+  acceptTransfer: (input: TransferAccept) =>
+    request<{ transfer: TransferDto }>("POST", "/v1/traspasos/aceptar", input),
+  confirmTransfer: (organizationId: string, id: string) =>
+    request<{ transfer: TransferDto; moved: number; events: number }>(
+      "POST",
+      `/v1/traspasos/${id}/confirmar`,
+      { organizationId },
+      { timeoutMs: 60_000 },
+    ),
+  closeTransfer: (organizationId: string, id: string) =>
+    request<{ transfer: TransferDto }>("POST", `/v1/traspasos/${id}/cerrar`, { organizationId }),
   invite: (input: InvitationCreate) =>
     request<{ code: string; invitation: InvitationDto }>("POST", "/v1/team/invitations", input),
   revokeInvitation: (organizationId: string, id: string) =>
