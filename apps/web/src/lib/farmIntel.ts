@@ -5,6 +5,8 @@
  * consultarlo sin señal. Las recomendaciones orientan: no reemplazan al veterinario ni al agrónomo.
  */
 
+import type { ClimateDay } from "./predict";
+
 export interface DayForecast {
   date: string;
   tMax: number;
@@ -337,3 +339,106 @@ export function weatherInsights(
 
 export const thiLabel = (v: number) =>
   v < 72 ? "Confort" : v < 79 ? "Estrés leve" : v < 89 ? "Estrés moderado" : "Estrés severo";
+
+/* ───────────── Serie de clima para los modelos de predicción ───────────── */
+
+type DailyResp = { daily?: Record<string, (number | string | null)[]> };
+
+function toClimateDays(j: DailyResp, today: string): ClimateDay[] {
+  const d = j.daily ?? {};
+  const dates = (d.time as string[] | undefined) ?? [];
+  const out: ClimateDay[] = [];
+  dates.forEach((date, i) => {
+    const tMax = d.temperature_2m_max?.[i];
+    const rhMin = d.relative_humidity_2m_min?.[i];
+    if (typeof tMax !== "number" || typeof rhMin !== "number") return;
+    out.push({
+      date,
+      // ITH con la máxima del día y la humedad mínima (Ravagnolo y Misztal, 2000).
+      thi: thi(tMax, rhMin),
+      tMax,
+      rain: num(d.precipitation_sum?.[i]),
+      ...(date > today ? { forecast: true } : {}),
+    });
+  });
+  return out;
+}
+
+const DAILY = "temperature_2m_max,relative_humidity_2m_min,precipitation_sum";
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * Clima diario de la finca para los modelos: archivo histórico desde `from` (máximo 3 años),
+ * los últimos 92 días y el pronóstico de 16 días de Open-Meteo. El histórico se guarda en el
+ * dispositivo y se completa una vez por semana; sin red devuelve lo último guardado.
+ */
+export async function getClimateSeries(
+  lat: number,
+  lon: number,
+  from: string,
+  today: string,
+): Promise<ClimateDay[]> {
+  const hKey = cacheKey("clima-hist", lat, lon);
+  const fKey = cacheKey("clima-16", lat, lon);
+  const hist = readCache<{ at: string; from: string; days: ClimateDay[] }>(hKey);
+  const fc = readCache<{ at: string; days: ClimateDay[] }>(fKey);
+  const now = Date.now();
+  const minFrom = isoDay(now - 3 * 365 * 864e5);
+  const start = from < minFrom ? minFrom : from;
+  const archiveEnd = isoDay(now - 93 * 864e5);
+
+  let histDays = hist?.days ?? [];
+  const histStale = !hist || hist.from > start || now - new Date(hist.at).getTime() > 7 * 864e5;
+  if (histStale && start < archiveEnd) {
+    try {
+      const p = new URLSearchParams({
+        latitude: lat.toFixed(4),
+        longitude: lon.toFixed(4),
+        timezone: TZ,
+        start_date: start,
+        end_date: archiveEnd,
+        daily: DAILY,
+      });
+      const res = await fetch(`https://archive-api.open-meteo.com/v1/archive?${p}`, {
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.ok) {
+        histDays = toClimateDays((await res.json()) as DailyResp, today);
+        writeCache(hKey, { at: new Date().toISOString(), from: start, days: histDays });
+      }
+    } catch {
+      /* sin red: se usa lo guardado */
+    }
+  }
+
+  let recent = fc?.days ?? [];
+  if (!fc || now - new Date(fc.at).getTime() > 3 * 3_600_000) {
+    try {
+      const p = new URLSearchParams({
+        latitude: lat.toFixed(4),
+        longitude: lon.toFixed(4),
+        timezone: TZ,
+        past_days: "92",
+        forecast_days: "16",
+        daily: DAILY,
+      });
+      const res = await fetch(`https://api.open-meteo.com/v1/forecast?${p}`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.ok) {
+        recent = toClimateDays((await res.json()) as DailyResp, today);
+        writeCache(fKey, { at: new Date().toISOString(), days: recent });
+      }
+    } catch {
+      /* sin red: se usa lo guardado */
+    }
+  }
+  // Lo reciente manda sobre el archivo en los días que se cruzan; el pronóstico se recalcula.
+  const byDate = new Map<string, ClimateDay>();
+  for (const d of histDays) byDate.set(d.date, d);
+  for (const d of recent) {
+    const base = { date: d.date, thi: d.thi, tMax: d.tMax, rain: d.rain };
+    byDate.set(d.date, d.date > today ? { ...base, forecast: true } : base);
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}

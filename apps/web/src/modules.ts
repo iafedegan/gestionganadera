@@ -1,6 +1,7 @@
 import {
   Baby,
   BarChart3,
+  BrainCircuit,
   Calculator,
   CalendarDays,
   ClipboardList,
@@ -43,6 +44,7 @@ export type ModuleKey =
   | "inicio"
   | "proyeccion"
   | "comparacion"
+  | "prediccion"
   | "animales"
   | "expediente"
   | "trazabilidad"
@@ -91,6 +93,7 @@ export const MODULES: ModuleDef[] = [
   { key: "inicio", label: "Inicio", short: "Inicio", icon: Home },
   { key: "proyeccion", label: "Proyección", short: "Proyección", icon: TrendingUp },
   { key: "comparacion", label: "Comparación regional", short: "Región", icon: UsersRound },
+  { key: "prediccion", label: "Análisis y predicción", short: "Predicción", icon: BrainCircuit },
   { key: "animales", label: "Animales", short: "Animales", icon: PawPrint },
   { key: "expediente", label: "Expediente de la finca", short: "Expediente", icon: FolderOpen },
   { key: "trazabilidad", label: "Trazabilidad y bosque", short: "Trazabilidad", icon: Trees },
@@ -526,6 +529,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
     "inicio",
     "proyeccion",
     "comparacion",
+    "prediccion",
     "animales",
     "produccion",
     "reproduccion",
@@ -540,6 +544,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
     "inicio",
     "proyeccion",
     "comparacion",
+    "prediccion",
     "animales",
     "sanidad",
     "reproduccion",
@@ -560,6 +565,7 @@ const ROLE_MODULES: Partial<Record<Role, readonly ModuleKey[]>> = {
     "inicio",
     "proyeccion",
     "comparacion",
+    "prediccion",
     "animales",
     "expediente",
     "trazabilidad",

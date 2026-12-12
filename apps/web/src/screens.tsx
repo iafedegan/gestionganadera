@@ -428,6 +428,7 @@ const MOD_LOOK: Partial<Record<ModuleKey, [string, string]>> = {
   inicio: ["verde", "Cómo va hoy"],
   proyeccion: ["azul", "Lo que viene"],
   comparacion: ["violeta", "Frente a otras"],
+  prediccion: ["azul", "Modelos y clima"],
   animales: ["verde", "Su hato"],
   expediente: ["ambar", "La finca"],
   trazabilidad: ["verde", "Bosque"],

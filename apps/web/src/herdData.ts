@@ -340,6 +340,8 @@ export function useHerdData() {
     cmt,
     pesos,
     milkDays,
+    /** Eventos crudos de la finca escogida (para los modelos de predicción). */
+    events: real ? events : [],
     dryOffDays,
     review,
     record,

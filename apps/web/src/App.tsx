@@ -12,6 +12,7 @@ import { ExtensionScreen } from "./Extension";
 import { OnboardingWizard } from "./Onboarding";
 import { PasturasScreen } from "./Pasturas";
 import { PersonalScreen } from "./Personal";
+import { PrediccionScreen } from "./Prediccion";
 import { ProduccionScreen } from "./Produccion";
 import { ProyeccionScreen } from "./Proyeccion";
 // Registra los datos de ejemplo completos de la cuenta grande de muestra.
@@ -46,6 +47,7 @@ const SCREENS: Partial<Record<ModuleKey, (go: (m: ModuleKey) => void) => ReactNo
   pasturas: () => <PasturasScreen />,
   proyeccion: () => <ProyeccionScreen />,
   comparacion: (go) => <ComparacionScreen onModule={go} />,
+  prediccion: () => <PrediccionScreen />,
   economia: () => <EconomiaScreen />,
   asistencia: () => <ExtensionScreen />,
   ventas: () => <VentasScreen />,
