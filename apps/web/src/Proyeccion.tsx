@@ -307,7 +307,7 @@ export function ProjectionMethod({ p, milk }: { p: Projection; milk: boolean }) 
   );
 }
 
-type TimelineEntry = ReturnType<typeof upcomingItems>[number];
+export type TimelineEntry = ReturnType<typeof upcomingItems>[number];
 
 const LATE_GROUP: Record<UpcomingKind, [string, string]> = {
   parto: ["parto atrasado, sin registrar", "partos atrasados, sin registrar"],

@@ -570,3 +570,584 @@
   background: #fff;
   border-radius: 14px;
 }
+
+/* ═════════ Widgets del Inicio, como en el iPhone ═════════ */
+.hw {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.hw > .hw-body {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.hw > .hw-body > * {
+  min-width: 0;
+  min-height: 0;
+}
+.hw.w-m {
+  grid-column: span 2;
+}
+.hw.w-l {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.dash-grid > .hw .dash-tile {
+  animation-delay: calc(120ms + var(--i, 0) * 50ms);
+}
+:root .page-dash .dash-tile {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Cabe en una pantalla: filas fijas (3 en el celular, 2 con tres columnas) aunque haya pocos
+   widgets, para que no queden gigantes. */
+:root .page-dash:not(.dash-scroll) .dash-grid {
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 600px) and (orientation: landscape) {
+  :root .page-dash:not(.dash-scroll) .dash-grid {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}
+:root .page-dash.dash-nohealth {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+/* Más widgets de los que caben: la página se desplaza y cada fila tiene su alto. */
+:root .main:has(.page-dash.dash-scroll) {
+  height: auto;
+}
+:root .main:has(.page-dash.dash-scroll) > .content {
+  display: block;
+  overflow: visible;
+}
+:root .main:has(.page-dash.dash-scroll) > .content > .screen {
+  display: block;
+}
+:root .page-dash.dash-scroll {
+  grid-template-rows: none;
+}
+:root .page-dash.dash-scroll .dash-grid {
+  grid-template-rows: none;
+  grid-auto-rows: 158px;
+}
+@media (min-width: 600px) {
+  :root .page-dash.dash-scroll .dash-grid {
+    grid-auto-rows: 176px;
+  }
+}
+
+/* Listas cortas de los widgets medianos y grandes. */
+.dt-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  overflow: hidden;
+}
+.dt-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgb(118 118 128 / 0.08);
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+.dt-list li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-list li small {
+  flex: none;
+  color: var(--texto-suave, #5b6b63);
+  font-variant-numeric: tabular-nums;
+}
+.dt-list .dl-rojo {
+  background: rgb(255 59 48 / 0.09);
+}
+.dt-list .dl-ambar {
+  background: rgb(255 149 0 / 0.1);
+}
+.hw.w-m .dash-tile:has(.dt-list) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  column-gap: 14px;
+}
+.hw.w-m .dash-tile:has(.dt-list) > :not(.dt-list) {
+  grid-column: 1;
+}
+.hw.w-m .dash-tile .dt-list {
+  grid-column: 2;
+  grid-row: 1 / span 5;
+  margin: 0;
+}
+@container (max-height: 120px) {
+  .dt-list {
+    display: none;
+  }
+}
+
+/* Atajo: el ícono del módulo, como una app en la pantalla del iPhone. */
+:root .page-dash .dash-tile.dt-app {
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.dt-app .ios-ico {
+  width: clamp(40px, 34cqh, 58px);
+  height: clamp(40px, 34cqh, 58px);
+  border-radius: 13px;
+}
+.dt-app strong {
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.dt-app small {
+  color: var(--texto-suave, #5b6b63);
+  font-size: 0.78rem;
+}
+@container (max-height: 100px) {
+  .dt-app small {
+    display: none;
+  }
+}
+
+/* Asistente: el widget con el color de la marca. */
+:root .page-dash .dash-tile.dt-ask-w {
+  align-content: space-between;
+  background: linear-gradient(135deg, #0f6bc4, #0c4a30);
+  color: #fff;
+}
+.dt-ask-w .dta-ic {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+}
+.dt-ask-w strong {
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+.dt-ask-w small {
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.82rem;
+}
+
+/* Botones del encabezado del Inicio (también en el celular). */
+.dash-tools {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.dash-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.14);
+  color: #1c1c1e;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dash-tool.primary {
+  background: #1f7a45;
+  color: #fff;
+}
+.dash-tool:active {
+  transform: scale(0.96);
+}
+.dash-tool:focus-visible {
+  outline: 3px solid #0a84ff;
+  outline-offset: 2px;
+}
+
+/* Editando: los widgets tiemblan, se arrastran y muestran «−» y el tamaño. */
+.hw-grab {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 14px;
+  cursor: grab;
+  touch-action: none;
+}
+.dash-grid.dragging .hw-grab {
+  cursor: grabbing;
+}
+.hw-grab:focus-visible {
+  outline: 3px solid #0a84ff;
+  outline-offset: 2px;
+}
+.hw-del {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: #8e8e93;
+  color: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+}
+.hw-size {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #1c1c1e;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+}
+.hw-del:focus-visible,
+.hw-size:focus-visible {
+  outline: 3px solid #0a84ff;
+  outline-offset: 2px;
+}
+.dash-grid.editing .hw {
+  animation: hw-jiggle 260ms ease-in-out infinite alternate;
+}
+.dash-grid.editing .hw:nth-child(even) {
+  animation-direction: alternate-reverse;
+}
+.dash-grid.editing .hw.hw-drag {
+  z-index: 10;
+  animation: none;
+}
+.hw.hw-drag .hw-body {
+  border-radius: 14px;
+  box-shadow: 0 22px 44px -14px rgb(0 0 0 / 0.38);
+}
+@keyframes hw-jiggle {
+  from {
+    transform: rotate(-0.8deg);
+  }
+  to {
+    transform: rotate(0.8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-grid.editing .hw {
+    animation: none;
+  }
+}
+.hw-empty {
+  grid-column: 1 / -1;
+  grid-row: span 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  border: 2px dashed rgb(60 60 67 / 0.25);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--texto-suave, #5b6b63);
+  font: inherit;
+  cursor: pointer;
+}
+.hw-empty strong {
+  color: var(--texto, #1b2a22);
+}
+
+/* Galería de widgets: hoja de abajo en el celular, ventana centrada en el computador. */
+:root .wg-sheet {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #f2f2f7;
+}
+@media (min-width: 901px) {
+  :root .wg-sheet {
+    top: 50%;
+    left: 50%;
+    width: min(580px, 94vw);
+    max-height: 86dvh;
+    padding: 22px;
+    border-radius: 20px;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.4);
+  }
+}
+.wg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wg-head h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+.wg-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.16);
+  color: #3c3c43;
+  cursor: pointer;
+}
+.wg-lead {
+  margin: 0;
+  color: #6c6c70;
+  font-size: 0.9rem;
+}
+.wg-sec {
+  margin: 8px 4px 0;
+  color: #6c6c70;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.wg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.wg-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.wg-row + .wg-row {
+  border-top: 0.5px solid rgb(60 60 67 / 0.18);
+}
+.wg-ic {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #e8f4ec;
+  color: #1f7a45;
+}
+.wg-ic.wk-leche,
+.wg-ic.wk-leche-hoy,
+.wg-ic.wk-pronostico,
+.wg-ic.wk-proyeccion {
+  background: #e5f0fd;
+  color: #0a6bd6;
+}
+.wg-ic.wk-prenadas,
+.wg-ic.wk-palpar,
+.wg-ic.wk-clima {
+  background: #fff3df;
+  color: #c26a00;
+}
+.wg-ic.wk-plata,
+.wg-ic.wk-asistente {
+  background: #f4e9fb;
+  color: #8e3fc0;
+}
+.wg-ic.wk-avisos {
+  background: #fdeaea;
+  color: #d02c22;
+}
+.wg-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.wg-text strong {
+  font-size: 0.98rem;
+}
+.wg-text small {
+  color: #6c6c70;
+  font-size: 0.82rem;
+}
+.wg-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.wg-sizes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.12);
+  color: #3c3c43;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wg-sizes button.on {
+  background: #1f7a45;
+  color: #fff;
+}
+.wg-shape {
+  display: inline-block;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+.wg-shape.sh-s {
+  width: 9px;
+  height: 9px;
+}
+.wg-shape.sh-m {
+  width: 18px;
+  height: 9px;
+}
+.wg-shape.sh-l {
+  width: 16px;
+  height: 16px;
+}
+.wg-add {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: #1f7a45;
+  color: #fff;
+  cursor: pointer;
+}
+.wg-add:active,
+.wg-app:active {
+  transform: scale(0.94);
+}
+.wg-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 14px 8px;
+  padding: 14px 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+.wg-app {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #1c1c1e;
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: center;
+  cursor: pointer;
+}
+.wg-app .ios-ico {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+}
+.wg-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.wg-switch span {
+  display: grid;
+  gap: 2px;
+}
+.wg-switch small {
+  color: #6c6c70;
+  font-size: 0.82rem;
+}
+.wg-switch input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgb(120 120 128 / 0.24);
+  cursor: pointer;
+  transition: background 200ms ease;
+}
+.wg-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+  transition: transform 200ms ease;
+}
+.wg-switch input:checked {
+  background: #34c759;
+}
+.wg-switch input:checked::after {
+  transform: translateX(20px);
+}
+.wg-switch input:focus-visible {
+  outline: 3px solid #0a84ff;
+  outline-offset: 2px;
+}
+.wg-reset {
+  margin-top: 6px;
+}
+
+/* Editando en el celular: encabezado corto, «+» redondo y «Listo». */
+:root .page-dash.dash-editing .dash-kicker {
+  display: none;
+}
+@media (max-width: 599px) {
+  .dash-tool .dt-txt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .dash-tool:has(.dt-txt) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}

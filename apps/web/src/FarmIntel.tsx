@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { type DashState, DashTile } from "./DashTile";
 import { FarmDialog } from "./FarmForm";
-import { type DashState, DashTile } from "./HomeStory";
 import { useActiveFarm, useFarms } from "./animals";
 import { CardHead } from "./components";
 import { useHerdData } from "./herdData";

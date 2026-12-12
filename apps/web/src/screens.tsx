@@ -44,10 +44,11 @@ import { AssistantDialog } from "./Assistant";
 import { Avatar, AvatarPicker, useMyAvatar } from "./Avatar";
 import { ChatRows, ChatsDialog, useChatCenter } from "./Chats";
 import { CowBot } from "./CowBot";
+import type { DashState } from "./DashTile";
 import { NotifyPrompt } from "./Emergency";
 import { FarmIntel } from "./FarmIntel";
 import { FarmChip } from "./FarmPicker";
-import { type DashState, HomeStory } from "./HomeStory";
+import { HomeStory } from "./HomeStory";
 import { MyOrgs } from "./MyOrgs";
 import { type PendingInvite, RegisterForm } from "./Onboarding";
 import { Pasture } from "./Pasture";
@@ -64,6 +65,7 @@ import { alertKey, chatKey, dismiss, useDismissed } from "./lib/dismissed";
 import { type HomeStats, homeStats } from "./lib/homeStats";
 import { type OutboxItem, localdb } from "./lib/localdb";
 import { useSimpleMenu } from "./lib/menuMode";
+import { MOD_LOOK } from "./lib/moduleLook";
 import { lastEmail } from "./lib/session";
 import {
   GROUP_LABEL,
@@ -422,32 +424,6 @@ export function Login() {
 }
 
 /* ───────────── Estructura ───────────── */
-
-/** Color y una frase corta de cada módulo en el menú del celular (mismo estilo de «Anotar»). */
-const MOD_LOOK: Partial<Record<ModuleKey, [string, string]>> = {
-  inicio: ["verde", "Cómo va hoy"],
-  proyeccion: ["azul", "Lo que viene y modelos"],
-  comparacion: ["violeta", "Frente a otras"],
-  animales: ["verde", "Su hato"],
-  expediente: ["ambar", "La finca"],
-  trazabilidad: ["verde", "Bosque"],
-  produccion: ["azul", "Leche y peso"],
-  reproduccion: ["ambar", "Crías"],
-  sanidad: ["rojo", "Vacunas"],
-  pasturas: ["verde", "Potreros"],
-  economia: ["violeta", "La plata"],
-  asistencia: ["azul", "Su técnico"],
-  configuracion: ["gris", "Fincas"],
-  noticias: ["azul", "Del sector"],
-  capacitacion: ["violeta", "Aprender"],
-  tienda: ["ambar", "Comprar"],
-  comunidad: ["rojo", "Preguntar"],
-  compras: ["ambar", "Insumos"],
-  ventas: ["violeta", "Entregas"],
-  personal: ["azul", "Equipo"],
-  activos: ["gris", "Equipos"],
-  contabilidad: ["violeta", "Facturas"],
-};
 
 /** Secciones del menú completo: la finca, el ecosistema del gremio y la empresa. */
 function menuGroups(list: ModuleDef[], farmTitle: string) {
@@ -1250,6 +1226,8 @@ export function Home({
         {...(canSeeModule("proyeccion", role)
           ? { onProjection: () => onModule("proyeccion") }
           : {})}
+        canSee={(m) => canSeeModule(m, role)}
+        layoutKey={`gg.home.${orgId}.${session?.userId ?? "anon"}`}
       />
       {asking && <AssistantDialog initial={null} onClose={() => setAsking(false)} />}
       {profileDialog}

@@ -150,24 +150,21 @@ const SOURCES = [
   },
 ];
 
+type Herd = ReturnType<typeof useHerdData>;
+
 /**
- * Proyección: lo que viene en la finca (partos, secados, crías, plata) y los modelos estadísticos
- * con la historia de cada animal y el clima. Una sola pantalla y una sola cifra de leche: la del
- * modelo cuando hay datos propios, la proyección simple con el hato de ejemplo.
+ * Modelos de la finca con el clima de su ubicación. Lo usan la pantalla de Proyección y el widget
+ * del Inicio, para que las dos muestren la misma cifra.
  */
-export function ProyeccionScreen() {
+export function useAnalysis(herd: Herd) {
   const { online } = useApp();
-  const herd = useHerdData();
   const farms = useFarms();
   const active = useActiveFarm();
-  const [tab, setTab] = useState<Tab>("resumen");
   const [climate, setClimate] = useState<ClimateDay[]>([]);
   const [climateState, setClimateState] = useState<"cargando" | "listo" | "sin-ubicacion">(
     "cargando",
   );
-  const [target, setTarget] = useState(450);
   const today = todayLocal();
-  const proj = useProjection(herd);
 
   const farm =
     farms.find((f) => f.id === active && f.latitude != null && f.longitude != null) ??
@@ -221,6 +218,22 @@ export function ProyeccionScreen() {
       dryOffDays: herd.dryOffDays,
     });
   }, [herd, climate, today]);
+
+  return { a, climateState };
+}
+
+/**
+ * Proyección: lo que viene en la finca (partos, secados, crías, plata) y los modelos estadísticos
+ * con la historia de cada animal y el clima. Una sola pantalla y una sola cifra de leche: la del
+ * modelo cuando hay datos propios, la proyección simple con el hato de ejemplo.
+ */
+export function ProyeccionScreen() {
+  const herd = useHerdData();
+  const [tab, setTab] = useState<Tab>("resumen");
+  const [target, setTarget] = useState(450);
+  const today = todayLocal();
+  const proj = useProjection(herd);
+  const { a, climateState } = useAnalysis(herd);
 
   const head = (
     <PageHead
