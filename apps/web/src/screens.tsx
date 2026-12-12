@@ -426,9 +426,8 @@ export function Login() {
 /** Color y una frase corta de cada módulo en el menú del celular (mismo estilo de «Anotar»). */
 const MOD_LOOK: Partial<Record<ModuleKey, [string, string]>> = {
   inicio: ["verde", "Cómo va hoy"],
-  proyeccion: ["azul", "Lo que viene"],
+  proyeccion: ["azul", "Lo que viene y modelos"],
   comparacion: ["violeta", "Frente a otras"],
-  prediccion: ["azul", "Modelos y clima"],
   animales: ["verde", "Su hato"],
   expediente: ["ambar", "La finca"],
   trazabilidad: ["verde", "Bosque"],

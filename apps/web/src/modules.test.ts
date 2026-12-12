@@ -10,7 +10,6 @@ describe("menú por perfil", () => {
       "inicio",
       "proyeccion",
       "comparacion",
-      "prediccion",
       "animales",
       "produccion",
       "reproduccion",
@@ -41,7 +40,7 @@ describe("menú por perfil", () => {
     expect(keys("admin_entidad")).toEqual(
       expect.arrayContaining(["economia", "ventas", "compras", "personal", "noticias"]),
     );
-    expect(keys("propietario")).toHaveLength(23);
+    expect(keys("propietario")).toHaveLength(22);
   });
 });
 

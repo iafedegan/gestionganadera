@@ -1,12 +1,15 @@
-import {
-  BrainCircuit,
-  CloudRain,
-  Droplets,
-  Scale,
-  ThermometerSun,
-  TrendingDown,
-} from "lucide-react";
+import { CloudRain, Droplets, Scale, ThermometerSun, TrendingDown, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import {
+  BirthsPanel,
+  CalendarStats,
+  MilkProjectionPanel,
+  MilkProjectionStat,
+  PartosStat,
+  ProjectionMethod,
+  UpcomingPanel,
+  useProjection,
+} from "./Proyeccion";
 import { useActiveFarm, useFarms } from "./animals";
 import { PageHead } from "./components";
 import { PARAMS } from "./herd";
@@ -148,10 +151,11 @@ const SOURCES = [
 ];
 
 /**
- * Análisis y predicción: modelos estadísticos con la historia de cada animal y el clima de la
- * finca. Cada número dice con qué se calculó y cuánto se equivocó al probarlo con los datos propios.
+ * Proyección: lo que viene en la finca (partos, secados, crías, plata) y los modelos estadísticos
+ * con la historia de cada animal y el clima. Una sola pantalla y una sola cifra de leche: la del
+ * modelo cuando hay datos propios, la proyección simple con el hato de ejemplo.
  */
-export function PrediccionScreen() {
+export function ProyeccionScreen() {
   const { online } = useApp();
   const herd = useHerdData();
   const farms = useFarms();
@@ -163,6 +167,7 @@ export function PrediccionScreen() {
   );
   const [target, setTarget] = useState(450);
   const today = todayLocal();
+  const proj = useProjection(herd);
 
   const farm =
     farms.find((f) => f.id === active && f.latitude != null && f.longitude != null) ??
@@ -219,20 +224,36 @@ export function PrediccionScreen() {
 
   const head = (
     <PageHead
-      kicker="Predicción"
-      icon={<BrainCircuit size={30} aria-hidden="true" />}
-      title="Análisis y predicción"
-      lead="Modelos estadísticos con la historia de cada animal y el clima de su finca. Cada cifra dice cómo se calculó y cuánto se equivocó al probarla con sus propios datos."
+      kicker="Proyección"
+      icon={<TrendingUp size={30} aria-hidden="true" />}
+      title="Lo que viene en la finca"
+      lead="Leche, partos, preñez, peso y plata de los próximos meses, con modelos que usan la historia de cada animal y el clima de su finca. Cada cifra dice cómo se calculó y cuánto se equivocó al probarla con sus datos."
     />
   );
   if (!a) {
+    // Hato de ejemplo o sin registros propios: lo que viene con la proyección simple.
     return (
-      <section className="page">
+      <section className="page page-pred">
         {head}
-        <p className="hint">
-          Registre ordeños, servicios, diagnósticos, partos y pesajes: con esa historia se ajustan
-          los modelos.
+        <p className="hint proj-demo">
+          Con el hato de ejemplo. Al registrar ordeños, servicios, diagnósticos, partos y pesajes se
+          activan los modelos de leche, preñez y peso con el clima.
         </p>
+        <div className="kit-stats">
+          <MilkProjectionStat p={proj.p} />
+          <PartosStat p={proj.p} />
+          <CalendarStats p={proj.p} />
+        </div>
+        <div className="kit-grid2">
+          <MilkProjectionPanel p={proj.p} />
+          <BirthsPanel p={proj.p} />
+        </div>
+        <UpcomingPanel items={proj.items} />
+        <Panel title="Cómo se calcula" wide>
+          <ul className="pd-method">
+            <ProjectionMethod p={proj.p} milk />
+          </ul>
+        </Panel>
       </section>
     );
   }
@@ -471,6 +492,7 @@ export function PrediccionScreen() {
                   : "Sin ordeños en las dos últimas semanas"
               }
             />
+            <PartosStat p={proj.p} />
             <Stat
               tone={anomalies.length ? "rojo" : "verde"}
               icon={<TrendingDown size={18} />}
@@ -498,19 +520,15 @@ export function PrediccionScreen() {
               value={meanGdp === null ? "—" : `${num(meanGdp * 1000, 0)} g`}
               meta={`${growing.length} animales con pesajes suficientes`}
             />
+            <CalendarStats p={proj.p} />
           </div>
           <Panel title="Lo que dicen los modelos" sub="Con sus datos y el pronóstico del clima">
             <Alerts items={alerts} empty="Nada fuera de lo normal por ahora." />
           </Panel>
-          {m.herd.series.length > 1 && (
-            <Panel
-              title="Leche del hato"
-              sub="Registrada (línea continua) y pronosticada con su rango probable del 80 %"
-              wide
-            >
-              <ForecastChart series={m.herd.series} />
-            </Panel>
-          )}
+          <div className="kit-grid2">
+            <BirthsPanel p={proj.p} />
+            <UpcomingPanel items={proj.items} />
+          </div>
         </>
       )}
 
@@ -799,6 +817,7 @@ export function PrediccionScreen() {
               están (Bayes empírico). Si hay periodos suficientes entre pesajes, se mide el efecto
               de la lluvia y se usa con el pronóstico.
             </li>
+            <ProjectionMethod p={proj.p} milk={false} />
             <li>
               <b>Límites.</b> Son estimaciones: mejoran con cada registro. No reemplazan el
               diagnóstico del veterinario. Sin ubicación de la finca, el clima no entra.

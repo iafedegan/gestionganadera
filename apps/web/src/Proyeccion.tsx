@@ -1,5 +1,5 @@
 import { can } from "@ganaderia/domain";
-import { Baby, Calendar, Droplets, Info, Milk, PiggyBank, TrendingUp } from "lucide-react";
+import { Baby, Calendar, Droplets, Milk, PiggyBank } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -10,14 +10,14 @@ import {
   useState,
 } from "react";
 import { useFarms } from "./animals";
-import { PageHead } from "./components";
 import { MOV_SEED, type Mov, PARAMS, type Species } from "./herd";
-import { type RealAnimal, useHerdData } from "./herdData";
+import type { RealAnimal, useHerdData } from "./herdData";
 import { Panel, Stat, Timeline, type Tone, moneyM, num, useStore } from "./kit";
 import { todayLocal } from "./labels";
 import {
   type MilkPoint,
   type MonthBirths,
+  type Projection,
   type Upcoming,
   type UpcomingKind,
   project,
@@ -25,8 +25,8 @@ import {
 import { useApp } from "./state";
 
 /**
- * Proyección: lo que probablemente viene en la finca —partos, secados, leche y plata— calculado
- * con lo que se ha registrado. Cada cifra dice que es una estimación y cómo se sacó.
+ * Piezas de «lo que viene» —partos, secados, crías y plata— calculadas con lo registrado. La
+ * pantalla de Proyección (Prediccion.tsx) las junta con los modelos estadísticos.
  */
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -65,20 +65,22 @@ const UPCOMING: Record<UpcomingKind, { title: string; tone: Tone }> = {
   destete: { title: "Destete", tone: "violeta" },
 };
 
-export function ProyeccionScreen() {
+type Herd = ReturnType<typeof useHerdData>;
+
+/** Lo que viene en la finca: partos, secados, crías, leche y plata, con lo registrado. */
+export function useProjection(herd: Herd): { p: Projection; items: TimelineEntry[] } {
   const { role } = useApp();
-  const herd = useHerdData();
   const farms = useFarms();
   const canMoney = role !== null && can(role, "economy.read");
   const [movs] = useStore<Mov>("movs-eco", MOV_SEED);
   const today = todayLocal();
 
-  const p = useMemo(() => {
+  return useMemo(() => {
     const farmOf = new Map(
       herd.real ? (herd.animals as RealAnimal[]).map((a) => [a.tag, a.farmId]) : [],
     );
     const speciesOf = new Map(herd.animals.map((a) => [a.tag, a.species]));
-    return project({
+    const p = project({
       today,
       animals: herd.animals.map((a) => ({
         tag: a.tag,
@@ -102,194 +104,210 @@ export function ProyeccionScreen() {
       },
       ...(canMoney ? { money: movs } : {}),
     });
+    return { p, items: upcomingItems(p.upcoming) };
   }, [herd, farms, movs, canMoney, today]);
+}
 
-  const possible90 = Math.round(p.births.possible90);
-  const items = upcomingItems(p.upcoming);
-  const shown = items.slice(0, 14);
-
+/** Cifra de leche de la proyección simple; se usa solo cuando no hay modelo con datos propios. */
+export function MilkProjectionStat({ p }: { p: Projection }) {
   return (
-    <section className="page page-proj">
-      <PageHead
-        kicker="Proyección"
-        icon={<TrendingUp size={30} aria-hidden="true" />}
-        title="Lo que viene en la finca"
-        lead="Partos, secados, leche y plata de los próximos meses, calculados con lo que se ha registrado. Son estimaciones: se ajustan solas a medida que anota."
+    <Stat
+      tone="azul"
+      icon={<Milk size={18} />}
+      label="Leche, próximos 30 días"
+      value={p.milk.perDayNow > 0 ? liters(p.milk.next30) : "—"}
+      meta={
+        p.milk.perDayNow > 0
+          ? `Entre ${liters(p.milk.next30Min)} y ${liters(p.milk.next30Max)} · hoy ${liters(p.milk.perDayNow)}/día`
+          : "Sin ordeños en la última semana"
+      }
+    />
+  );
+}
+
+export function PartosStat({ p }: { p: Projection }) {
+  const possible90 = Math.round(p.births.possible90);
+  return (
+    <Stat
+      tone="verde"
+      icon={<Baby size={18} />}
+      label="Partos en 90 días"
+      value={String(p.births.next90)}
+      meta={
+        possible90 > 0 ? `y unos ${possible90} posibles de las servidas` : "Con preñez confirmada"
+      }
+    />
+  );
+}
+
+export function CalendarStats({ p }: { p: Projection }) {
+  return (
+    <>
+      <Stat
+        tone="ambar"
+        icon={<Droplets size={18} />}
+        label="Secados en 90 días"
+        value={String(p.dryOffs90)}
+        meta="Vacas que dejan el ordeño"
       />
-      {!herd.real && <p className="hint proj-demo">Con el hato de ejemplo.</p>}
+      <Stat
+        tone="violeta"
+        icon={<Calendar size={18} />}
+        label="Crías en 6 meses"
+        value={String(p.calves6m)}
+        meta="Si no hay pérdidas"
+      />
+      {p.money && (
+        <Stat
+          tone={p.money.monthClose >= 0 ? "verde" : "rojo"}
+          icon={<PiggyBank size={18} />}
+          label="Plata al cierre del mes"
+          value={moneyM(p.money.monthClose)}
+          meta={`Va ${moneyM(p.money.soFar)} · próximos 3 meses ${moneyM(p.money.next3Months)}`}
+        />
+      )}
+    </>
+  );
+}
 
-      <div className="kit-stats">
-        <Stat
-          tone="azul"
-          icon={<Milk size={18} />}
-          label="Leche, próximos 30 días"
-          value={p.milk.perDayNow > 0 ? liters(p.milk.next30) : "—"}
-          meta={
-            p.milk.perDayNow > 0
-              ? `Entre ${liters(p.milk.next30Min)} y ${liters(p.milk.next30Max)} · hoy ${liters(p.milk.perDayNow)}/día`
-              : "Sin ordeños en la última semana"
-          }
-        />
-        <Stat
-          tone="verde"
-          icon={<Baby size={18} />}
-          label="Partos en 90 días"
-          value={String(p.births.next90)}
-          meta={
-            possible90 > 0
-              ? `y unos ${possible90} posibles de las servidas`
-              : "Con preñez confirmada"
-          }
-        />
-        <Stat
-          tone="ambar"
-          icon={<Droplets size={18} />}
-          label="Secados en 90 días"
-          value={String(p.dryOffs90)}
-          meta="Vacas que dejan el ordeño"
-        />
-        <Stat
-          tone="violeta"
-          icon={<Calendar size={18} />}
-          label="Crías en 6 meses"
-          value={String(p.calves6m)}
-          meta="Si no hay pérdidas"
-        />
-        {p.money && (
-          <Stat
-            tone={p.money.monthClose >= 0 ? "verde" : "rojo"}
-            icon={<PiggyBank size={18} />}
-            label="Plata al cierre del mes"
-            value={moneyM(p.money.monthClose)}
-            meta={`Va ${moneyM(p.money.soFar)} · próximos 3 meses ${moneyM(p.money.next3Months)}`}
-          />
-        )}
-      </div>
-
-      <div className="kit-grid2">
-        <Panel
-          title="Leche por día"
-          sub={
-            p.milk.perDayNow > 0
-              ? "Lo registrado en las últimas semanas y lo estimado para los próximos 90 días"
-              : "Sin ordeños en la última semana: no hay con qué proyectar"
-          }
-          icon={<Milk size={20} />}
-        >
-          {p.milk.perDayNow > 0 && (
-            <>
-              <MilkChart series={p.milk.series} />
-              <details className="proj-table">
-                <summary>Ver la tabla</summary>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Mes</th>
-                      <th scope="col">Litros estimados</th>
-                      <th scope="col">Rango</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.milk.months.map((m) => (
-                      <tr key={m.month}>
-                        <th scope="row">{monthName(m.month, true)}</th>
-                        <td>{liters(m.litros)}</td>
-                        <td>
-                          {liters(m.min)} a {liters(m.max)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
-            </>
-          )}
-        </Panel>
-        <Panel
-          title="Partos por mes"
-          sub="Confirmados por diagnóstico y posibles de las vacas servidas"
-          icon={<Baby size={20} />}
-        >
-          <BirthsChart months={p.births.months} />
+export function MilkProjectionPanel({ p }: { p: Projection }) {
+  return (
+    <Panel
+      title="Leche por día"
+      sub={
+        p.milk.perDayNow > 0
+          ? "Lo registrado en las últimas semanas y lo estimado para los próximos 90 días"
+          : "Sin ordeños en la última semana: no hay con qué proyectar"
+      }
+      icon={<Milk size={20} />}
+    >
+      {p.milk.perDayNow > 0 && (
+        <>
+          <MilkChart series={p.milk.series} />
           <details className="proj-table">
             <summary>Ver la tabla</summary>
             <table>
               <thead>
                 <tr>
                   <th scope="col">Mes</th>
-                  <th scope="col">Confirmados</th>
-                  <th scope="col">Posibles</th>
+                  <th scope="col">Litros estimados</th>
+                  <th scope="col">Rango</th>
                 </tr>
               </thead>
               <tbody>
-                {p.births.months.map((m) => (
+                {p.milk.months.map((m) => (
                   <tr key={m.month}>
-                    <th scope="row">
-                      {monthName(m.month, true)} {m.month.slice(0, 4)}
-                    </th>
+                    <th scope="row">{monthName(m.month, true)}</th>
+                    <td>{liters(m.litros)}</td>
                     <td>
-                      {m.confirmed}
-                      {m.tags.length > 0
-                        ? ` (${m.tags.slice(0, 8).join(", ")}${m.tags.length > 8 ? "…" : ""})`
-                        : ""}
+                      {liters(m.min)} a {liters(m.max)}
                     </td>
-                    <td>{m.possible >= 0.5 ? `~${Math.round(m.possible)}` : "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </details>
-        </Panel>
-      </div>
-
-      <div className="kit-grid2">
-        <Panel
-          title="Próximos 30 días"
-          sub="Lo que toca hacer, por fecha"
-          icon={<Calendar size={20} />}
-        >
-          {shown.length === 0 ? (
-            <p className="hint">Nada programado en los próximos 30 días.</p>
-          ) : (
-            <Timeline items={shown} />
-          )}
-          {items.length > shown.length && (
-            <p className="hint">Y {items.length - shown.length} más en el mes.</p>
-          )}
-        </Panel>
-        <Panel title="Cómo se calcula" icon={<Info size={20} />}>
-          <ul className="proj-how">
-            <li>
-              <b>Partos:</b> fecha del servicio más la gestación de la especie (
-              {PARAMS.bovino.gestacion} días en bovinos, {PARAMS.bufalino.gestacion} en búfalas),
-              solo con preñez confirmada. Las servidas sin diagnóstico cuentan como posibles con una
-              tasa de preñez del {Math.round(p.births.conceptionRate * 100)} %
-              {p.births.rateFromFarm
-                ? ", la de sus diagnósticos del último año."
-                : " (de referencia: aún hay pocos diagnósticos)."}
-            </li>
-            <li>
-              <b>Leche:</b> cada vaca sigue con su promedio de la última semana, baja cerca de 7 %
-              al mes después del pico y deja de dar al secarse. Las que paren entran con lo que dan
-              las recién paridas de la finca. El rango se abre a medida que se mira más lejos.
-            </li>
-            <li>
-              <b>Secados:</b> {PARAMS.bovino.secarAntes} días antes del parto o, en las vacías, a
-              los días de lactancia que definió la finca.
-            </li>
-            {p.money && (
-              <li>
-                <b>Plata:</b> el saldo del mes más lo que la finca dejó por día en los últimos 90
-                días.
-              </li>
-            )}
-            <li>No cuenta ventas, muertes ni compras futuras.</li>
-          </ul>
-        </Panel>
-      </div>
-    </section>
+        </>
+      )}
+    </Panel>
   );
 }
+
+export function BirthsPanel({ p }: { p: Projection }) {
+  return (
+    <Panel
+      title="Partos por mes"
+      sub="Confirmados por diagnóstico y posibles de las vacas servidas"
+      icon={<Baby size={20} />}
+    >
+      <BirthsChart months={p.births.months} />
+      <details className="proj-table">
+        <summary>Ver la tabla</summary>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Mes</th>
+              <th scope="col">Confirmados</th>
+              <th scope="col">Posibles</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.births.months.map((m) => (
+              <tr key={m.month}>
+                <th scope="row">
+                  {monthName(m.month, true)} {m.month.slice(0, 4)}
+                </th>
+                <td>
+                  {m.confirmed}
+                  {m.tags.length > 0
+                    ? ` (${m.tags.slice(0, 8).join(", ")}${m.tags.length > 8 ? "…" : ""})`
+                    : ""}
+                </td>
+                <td>{m.possible >= 0.5 ? `~${Math.round(m.possible)}` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </Panel>
+  );
+}
+
+export function UpcomingPanel({ items }: { items: TimelineEntry[] }) {
+  const shown = items.slice(0, 14);
+  return (
+    <Panel
+      title="Próximos 30 días"
+      sub="Lo que toca hacer, por fecha"
+      icon={<Calendar size={20} />}
+    >
+      {shown.length === 0 ? (
+        <p className="hint">Nada programado en los próximos 30 días.</p>
+      ) : (
+        <Timeline items={shown} />
+      )}
+      {items.length > shown.length && (
+        <p className="hint">Y {items.length - shown.length} más en el mes.</p>
+      )}
+    </Panel>
+  );
+}
+
+/** Cómo se calculan partos, secados y plata (y la leche simple, si se está usando). */
+export function ProjectionMethod({ p, milk }: { p: Projection; milk: boolean }) {
+  return (
+    <>
+      <li>
+        <b>Partos.</b> Fecha del servicio más la gestación de la especie ({PARAMS.bovino.gestacion}{" "}
+        días en bovinos, {PARAMS.bufalino.gestacion} en búfalas), solo con preñez confirmada. Las
+        servidas sin diagnóstico cuentan como posibles con una tasa de preñez del{" "}
+        {Math.round(p.births.conceptionRate * 100)} %
+        {p.births.rateFromFarm
+          ? ", la de sus diagnósticos del último año."
+          : " (de referencia: aún hay pocos diagnósticos)."}
+      </li>
+      {milk && (
+        <li>
+          <b>Leche.</b> Cada vaca sigue con su promedio de la última semana, baja cerca de 7 % al
+          mes después del pico y deja de dar al secarse. Las que paren entran con lo que dan las
+          recién paridas de la finca. El rango se abre a medida que se mira más lejos.
+        </li>
+      )}
+      <li>
+        <b>Secados.</b> {PARAMS.bovino.secarAntes} días antes del parto o, en las vacías, a los días
+        de lactancia que definió la finca.
+      </li>
+      {p.money && (
+        <li>
+          <b>Plata.</b> El saldo del mes más lo que la finca dejó por día en los últimos 90 días. No
+          cuenta ventas, muertes ni compras futuras.
+        </li>
+      )}
+    </>
+  );
+}
+
+type TimelineEntry = ReturnType<typeof upcomingItems>[number];
 
 const LATE_GROUP: Record<UpcomingKind, [string, string]> = {
   parto: ["parto atrasado, sin registrar", "partos atrasados, sin registrar"],
