@@ -7,12 +7,27 @@ import type { ModuleKey } from "../modules";
  * abierto, al recibir el evento. Se consume una sola vez.
  */
 
-let pending: { module: ModuleKey; action: string } | null = null;
+let pending: { module: ModuleKey; action: string; data: Record<string, string> } | null = null;
 const EVENT = "gg-intent";
 
-export function requestIntent(module: ModuleKey, action: string): void {
-  pending = { module, action };
+/** Datos para llenar de una vez el formulario que se abra (p. ej. el arete del animal). */
+let prefill: { data: Record<string, string>; at: number } | null = null;
+
+export function requestIntent(
+  module: ModuleKey,
+  action: string,
+  data: Record<string, string> = {},
+): void {
+  pending = { module, action, data };
+  prefill = Object.keys(data).length ? { data, at: Date.now() } : null;
   window.dispatchEvent(new Event(EVENT));
+}
+
+/** Lo que hay que dejar escrito en el próximo formulario; se usa una sola vez y vence pronto. */
+export function takePrefill(): Record<string, string> {
+  const p = prefill;
+  prefill = null;
+  return p && Date.now() - p.at < 15_000 ? p.data : {};
 }
 
 export function takeIntent(module: ModuleKey): string | null {
@@ -26,7 +41,7 @@ export function takeIntent(module: ModuleKey): string | null {
 export function useIntent<A extends string>(
   module: ModuleKey,
   allowed: readonly A[],
-  run: (action: A) => void,
+  run: (action: A, data: Record<string, string>) => void,
 ): void {
   const cb = useRef(run);
   cb.current = run;
@@ -34,8 +49,9 @@ export function useIntent<A extends string>(
   useEffect(() => {
     const check = () => {
       if (pending?.module !== module || !allowed.includes(pending.action as A)) return;
+      const data = pending.data;
       const a = takeIntent(module) as A;
-      cb.current(a);
+      cb.current(a, data);
     };
     check();
     window.addEventListener(EVENT, check);

@@ -1,6 +1,7 @@
 import { isDryOffDue } from "@ganaderia/domain";
 import { Baby, CalendarClock, Heart, Stethoscope, Syringe } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import { BancoGenetico, itemLabel, useGeneticBank } from "./Genetica";
 import { PageHead } from "./components";
 import {
@@ -390,7 +391,7 @@ export function ReproduccionScreen() {
       key: "tag",
       label: "Hembra",
       sort: (s) => s.animal.tag,
-      render: (s) => <b className="mono">{s.animal.tag}</b>,
+      render: (s) => <AnimalTag tag={s.animal.tag} />,
     },
     { key: "sp", label: "Especie", sort: (s) => s.animal.species, render: (s) => s.p.label },
     {
@@ -972,7 +973,7 @@ export function ReproduccionScreen() {
                 key: "tag",
                 label: "Hembra",
                 sort: (e) => e.tag,
-                render: (e) => <b className="mono">{e.tag}</b>,
+                render: (e) => <AnimalTag tag={e.tag} />,
               },
               {
                 key: "d",

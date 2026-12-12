@@ -1,5 +1,6 @@
 import { CloudRain, Droplets, Scale, ThermometerSun, TrendingDown, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import {
   BirthsPanel,
   CalendarStats,
@@ -21,6 +22,7 @@ import {
   type Col,
   DataTable,
   Panel,
+  ScrubTip,
   Stat,
   Tabs,
   type Tone,
@@ -40,6 +42,7 @@ import {
   analyze,
   daysToTarget,
 } from "./lib/predict";
+import { useScrub } from "./lib/useScrub";
 import { useApp } from "./state";
 
 type Tab = "resumen" | "leche" | "reproduccion" | "crecimiento" | "clima" | "metodo";
@@ -49,12 +52,15 @@ const pct = (v: number) => `${num(v * 100, 0)} %`;
 
 /** Gráfico de la leche del hato: lo registrado y lo pronosticado, con su banda del 80 %. */
 function ForecastChart({ series }: { series: Analysis["milk"]["herd"]["series"] }) {
-  if (series.length < 2) return null;
   const W = 640;
   const H = 220;
   const P = { l: 44, r: 10, t: 12, b: 26 };
+  const n = series.length;
+  const step = (W - P.l - P.r) / Math.max(1, n - 1);
+  const scrub = useScrub(n, (fx) => (fx * W - P.l) / step);
+  if (n < 2) return null;
   const max = Math.max(...series.map((s) => Math.max(s.high, s.observed ?? 0))) * 1.08 || 1;
-  const x = (i: number) => P.l + (i / (series.length - 1)) * (W - P.l - P.r);
+  const x = (i: number) => P.l + i * step;
   const y = (v: number) => H - P.b - (v / max) * (H - P.t - P.b);
   const firstF = series.findIndex((s) => s.observed === null);
   const obs = series
@@ -69,44 +75,75 @@ function ForecastChart({ series }: { series: Analysis["milk"]["herd"]["series"] 
           .join("L")}Z`
       : "";
   const ticks = [0, 0.5, 1].map((f) => Math.round((max * f) / 10) * 10);
+  const at = scrub.index;
+  const cur = at !== null ? series[at] : undefined;
+  const L = (v: number) => `${num(Math.round(v), 0)} L`;
   return (
-    <svg
-      className="pd-chart"
-      viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label="Leche diaria del hato: registrada y pronosticada con su rango probable"
-    >
-      {ticks.map((t) => (
-        <g key={t}>
-          <line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} className="pd-grid" />
-          <text x={P.l - 6} y={y(t) + 4} textAnchor="end" className="pd-tick">
-            {num(t, 0)}
+    <div className="kit-chart scrub" ref={scrub.ref}>
+      <svg
+        className="pd-chart"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label="Leche diaria del hato: registrada y pronosticada con su rango probable. Deslice o use las flechas para ver cada día."
+        {...scrub.bind}
+      >
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} className="pd-grid" />
+            <text x={P.l - 6} y={y(t) + 4} textAnchor="end" className="pd-tick">
+              {num(t, 0)}
+            </text>
+          </g>
+        ))}
+        {firstF > 0 && (
+          <line x1={x(firstF)} x2={x(firstF)} y1={P.t} y2={H - P.b} className="pd-today" />
+        )}
+        {band && <path d={band} className="pd-band" />}
+        {fc.length > 1 && (
+          <polyline
+            points={fc.map(({ i, s }) => `${x(i)},${y(s.expected)}`).join(" ")}
+            className="pd-fc"
+          />
+        )}
+        {obs.length > 1 && <polyline points={obs.join(" ")} className="pd-obs" />}
+        {cur && at !== null && (
+          <>
+            <line x1={x(at)} x2={x(at)} y1={P.t} y2={H - P.b} className="scrub-guide" />
+            <circle
+              cx={x(at)}
+              cy={y(cur.observed ?? cur.expected)}
+              r="6"
+              className={cur.observed === null ? "scrub-dot fc" : "scrub-dot"}
+            />
+          </>
+        )}
+        <text x={P.l} y={H - 6} className="pd-tick">
+          {fmtDate(series[0]?.date ?? "")}
+        </text>
+        {firstF > 0 && (
+          <text x={x(firstF)} y={H - 6} textAnchor="middle" className="pd-tick">
+            Hoy
           </text>
-        </g>
-      ))}
-      {firstF > 0 && (
-        <line x1={x(firstF)} x2={x(firstF)} y1={P.t} y2={H - P.b} className="pd-today" />
-      )}
-      {band && <path d={band} className="pd-band" />}
-      {fc.length > 1 && (
-        <polyline
-          points={fc.map(({ i, s }) => `${x(i)},${y(s.expected)}`).join(" ")}
-          className="pd-fc"
+        )}
+        <text x={W - P.r} y={H - 6} textAnchor="end" className="pd-tick">
+          {fmtDate(series.at(-1)?.date ?? "")}
+        </text>
+      </svg>
+      {cur && at !== null && (
+        <ScrubTip
+          fx={x(at) / W}
+          title={fmtDate(cur.date)}
+          rows={
+            cur.observed !== null
+              ? [{ label: "Registrado", value: L(cur.observed), color: "#0f6bc4" }]
+              : [
+                  { label: "Esperado", value: L(cur.expected), color: "#0f6bc4" },
+                  { label: "Rango 80 %", value: `${L(cur.low)} a ${L(cur.high)}` },
+                ]
+          }
         />
       )}
-      {obs.length > 1 && <polyline points={obs.join(" ")} className="pd-obs" />}
-      <text x={P.l} y={H - 6} className="pd-tick">
-        {fmtDate(series[0]?.date ?? "")}
-      </text>
-      {firstF > 0 && (
-        <text x={x(firstF)} y={H - 6} textAnchor="middle" className="pd-tick">
-          Hoy
-        </text>
-      )}
-      <text x={W - P.r} y={H - 6} textAnchor="end" className="pd-tick">
-        {fmtDate(series.at(-1)?.date ?? "")}
-      </text>
-    </svg>
+    </div>
   );
 }
 
@@ -314,7 +351,7 @@ export function ProyeccionScreen() {
   ];
 
   const cowCols: Col<CowMilk>[] = [
-    { key: "t", label: "Vaca", sort: (c) => c.tag, render: (c) => <b className="mono">{c.tag}</b> },
+    { key: "t", label: "Vaca", sort: (c) => c.tag, render: (c) => <AnimalTag tag={c.tag} /> },
     {
       key: "d",
       label: "Días en leche",
@@ -363,7 +400,7 @@ export function ProyeccionScreen() {
       key: "t",
       label: "Hembra",
       sort: (o) => o.tag,
-      render: (o) => <b className="mono">{o.tag}</b>,
+      render: (o) => <AnimalTag tag={o.tag} />,
     },
     { key: "c", label: "Categoría", render: (o) => o.category },
     {
@@ -403,7 +440,7 @@ export function ProyeccionScreen() {
       key: "t",
       label: "Animal",
       sort: (x) => x.tag,
-      render: (x) => <b className="mono">{x.tag}</b>,
+      render: (x) => <AnimalTag tag={x.tag} />,
     },
     { key: "c", label: "Categoría", sort: (x) => x.category, render: (x) => x.category },
     {

@@ -1,5 +1,6 @@
 import { Camera, Droplets, Milk, Scale, TestTube } from "lucide-react";
 import { useMemo, useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import { NotebookScanDialog } from "./NotebookScan";
 import { PageHead } from "./components";
 import {
@@ -193,7 +194,7 @@ export function ProduccionScreen() {
       key: "t",
       label: "Animal",
       sort: (r) => r.a.tag,
-      render: (r) => <b className="mono">{r.a.tag}</b>,
+      render: (r) => <AnimalTag tag={r.a.tag} />,
     },
     { key: "s", label: "Especie", render: (r) => PARAMS[r.a.species].label },
     { key: "h", label: "Hoy (L)", align: "right", sort: (r) => r.hoyL, render: (r) => num(r.hoyL) },
@@ -493,7 +494,7 @@ export function ProduccionScreen() {
                   key: "t",
                   label: "Animal",
                   sort: (r: (typeof delRows)[number]) => r.a.tag,
-                  render: (r) => <b className="mono">{r.a.tag}</b>,
+                  render: (r) => <AnimalTag tag={r.a.tag} />,
                 },
                 {
                   key: "d",
@@ -701,7 +702,7 @@ export function ProduccionScreen() {
                   key: "t",
                   label: "Animal",
                   sort: (r: (typeof gRows)[number]) => r.a.tag,
-                  render: (r) => <b className="mono">{r.a.tag}</b>,
+                  render: (r) => <AnimalTag tag={r.a.tag} />,
                 },
                 { key: "c", label: "Categoría", render: (r) => r.a.cat },
                 {

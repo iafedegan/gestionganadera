@@ -1,5 +1,6 @@
 import { Dna, Snowflake } from "lucide-react";
 import { useMemo, useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import {
   type AlertItem,
   Alerts,
@@ -240,7 +241,7 @@ export function BancoGenetico(props: { bank: GeneticBank; events: RepLike[] }) {
     {
       key: "a",
       label: "Hembra",
-      render: (m) => (m.animal ? <span className="mono">{m.animal}</span> : "—"),
+      render: (m) => (m.animal ? <AnimalTag tag={m.animal} /> : "—"),
     },
   ];
 

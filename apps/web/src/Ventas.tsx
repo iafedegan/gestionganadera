@@ -1,5 +1,6 @@
 import { Beef, Milk, Receipt, Store, Wallet } from "lucide-react";
 import { useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import { PageHead } from "./components";
 import {
   CATTLE_SALES,
@@ -464,7 +465,7 @@ export function VentasScreen() {
                 sort: (s: CattleSale) => s.fecha,
                 render: (s) => fmtDate(s.fecha),
               },
-              { key: "a", label: "Animal", render: (s) => <b className="mono">{s.animal}</b> },
+              { key: "a", label: "Animal", render: (s) => <AnimalTag tag={s.animal} /> },
               { key: "c", label: "Categoría", render: (s) => s.categoria },
               {
                 key: "p",

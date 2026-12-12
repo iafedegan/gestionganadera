@@ -14,6 +14,7 @@ import "./ios.css";
 import "./movil.css";
 import "./modern.css";
 import "./iphone.css";
+import "./interactive.css";
 
 watchForUpdates();
 

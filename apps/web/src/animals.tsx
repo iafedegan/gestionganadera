@@ -22,6 +22,7 @@ import {
   GitBranch,
   Heart,
   History,
+  IdCard,
   Layers,
   Milk,
   Nfc,
@@ -33,6 +34,7 @@ import {
   Search,
   SlidersHorizontal,
   Stethoscope,
+  Syringe,
   Upload,
   Weight,
   X,
@@ -40,9 +42,11 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ClinicalHistory, MilkHistory, ReproductiveHistory, WeightHistory } from "./AnimalHistory";
 import { AnimalList, HerdSummary, QuickViews } from "./AnimalList";
+import { openAnimal } from "./AnimalPeek";
 import { FarmDialog } from "./FarmForm";
 import { ImportAnimalsDialog } from "./ImportAnimals";
 import { NotebookScanDialog } from "./NotebookScan";
+import type { SwipeAction } from "./SwipeActions";
 import { TransfersDialog } from "./Traspasos";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { art } from "./art";
@@ -60,7 +64,7 @@ import {
 } from "./labels";
 import { scopedFarm, useStoredFarm } from "./lib/activeFarm";
 import { type Flag, animalInfo } from "./lib/animalTags";
-import { useIntent } from "./lib/intent";
+import { requestIntent, useIntent } from "./lib/intent";
 import {
   type AnimalDetail,
   type LocalAnimal,
@@ -69,8 +73,10 @@ import {
   type LocalHerdAnimal,
   localdb,
 } from "./lib/localdb";
+import { navigate } from "./lib/nav";
 import { detectCapabilities, scanNfc } from "./lib/reader";
 import type { VoiceField } from "./lib/voice";
+import type { ModuleKey } from "./modules";
 import { useMedia, useSwipeDismiss } from "./native";
 import { useApp } from "./state";
 
@@ -127,7 +133,19 @@ export function AnimalsScreen() {
   const [importing, setImporting] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [scanning, setScanning] = useState(false);
-  useIntent("animales", ["registrar"] as const, () => setRegistering(true));
+  useIntent("animales", ["registrar", "ver"] as const, (action, data) => {
+    if (action === "registrar") {
+      setRegistering(true);
+      return;
+    }
+    // Desde la ficha rápida: abre la hoja de vida completa de ese animal.
+    const tag = data.tag;
+    if (!tag) return;
+    void localdb.listAnimals({ orgId, q: tag }).then((list) => {
+      const hit = list.find((x) => x.tag === tag);
+      if (hit) setSelected(hit.id);
+    });
+  });
   const [creatingFarm, setCreatingFarm] = useState(false);
   const [herd, setHerd] = useState<LocalHerdAnimal[]>([]);
   const [events, setEvents] = useState<LocalAnimalEvent[]>([]);
@@ -423,6 +441,37 @@ export function AnimalsScreen() {
               grouped={!farmId && farms.length > 1}
               selected={selected}
               onSelect={setSelected}
+              actions={(r) => {
+                const note = (m: ModuleKey, action: string) => () => {
+                  requestIntent(m, action, { tag: r.tag, sujeto: r.tag });
+                  navigate(m);
+                };
+                const list: SwipeAction[] = [
+                  { label: "Ficha", icon: IdCard, tone: "gris", run: () => openAnimal(r.tag) },
+                ];
+                if (canRecordEvents && r.sex === "hembra" && r.category === "vaca")
+                  list.push({
+                    label: "Ordeño",
+                    icon: Milk,
+                    tone: "azul",
+                    run: note("produccion", "ordeno"),
+                  });
+                else if (canRecordEvents)
+                  list.push({
+                    label: "Pesaje",
+                    icon: Scale,
+                    tone: "azul",
+                    run: note("produccion", "peso"),
+                  });
+                if (canRecordEvents)
+                  list.push({
+                    label: "Sanidad",
+                    icon: Syringe,
+                    tone: "rojo",
+                    run: note("sanidad", "evento"),
+                  });
+                return list;
+              }}
             />
           ) : (
             <table>

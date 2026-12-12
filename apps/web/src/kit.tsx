@@ -2,7 +2,10 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { CardHead } from "./components";
+import { takePrefill } from "./lib/intent";
 import { dataScope, demoOnly, seedFor } from "./lib/scope";
+import { tipSide, useScrub } from "./lib/useScrub";
+import { haptic } from "./native";
 
 export { demoOnly, isDemoOrg, isDemoScope, setDataScope } from "./lib/scope";
 import type { VoiceField } from "./lib/voice";
@@ -97,6 +100,63 @@ export function Tabs<K extends string>(props: {
       });
   }, [props.value]);
   const current = props.tabs.find((t) => t.key === props.value) ?? props.tabs[0];
+  const latest = useRef(props);
+  latest.current = props;
+
+  // Deslizar a la izquierda o a la derecha sobre la pantalla cambia de sección (en celular).
+  useEffect(() => {
+    const page = ref.current?.closest<HTMLElement>(".page");
+    if (!page) return;
+    let s: { x: number; y: number; t: number } | null = null;
+    const busy = (el: Element | null) => {
+      if (!el) return true;
+      if (
+        el.closest(
+          "input, textarea, select, button.kl-btn, .scrub, .kit-bars, .ptable-wrap, .kit-tabs, .swipe, .sa-row, [data-noswipe], dialog, .sheet-panel, .leaflet-container",
+        )
+      )
+        return true;
+      // Lo que ya se desplaza de lado (tiras, tablas anchas) se queda con el gesto.
+      for (let n: Element | null = el; n && n !== page; n = n.parentElement) {
+        if (n.scrollWidth > n.clientWidth + 4) {
+          const o = getComputedStyle(n).overflowX;
+          if (o === "auto" || o === "scroll") return true;
+        }
+      }
+      return false;
+    };
+    const down = (e: TouchEvent) => {
+      const t = e.touches[0];
+      s =
+        t && e.touches.length === 1 && t.clientX > 28 && !busy(e.target as Element)
+          ? { x: t.clientX, y: t.clientY, t: Date.now() }
+          : null;
+    };
+    const up = (e: TouchEvent) => {
+      const st = s;
+      s = null;
+      const t = e.changedTouches[0];
+      if (!st || !t) return;
+      const dx = t.clientX - st.x;
+      const dy = t.clientY - st.y;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - st.t > 700) return;
+      const { tabs, value, onChange } = latest.current;
+      const i = tabs.findIndex((x) => x.key === value);
+      const next = tabs[i + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      haptic(6);
+      page.dataset.slide = dx < 0 ? "next" : "prev";
+      window.setTimeout(() => delete page.dataset.slide, 360);
+      onChange(next.key);
+    };
+    page.addEventListener("touchstart", down, { passive: true });
+    page.addEventListener("touchend", up, { passive: true });
+    return () => {
+      page.removeEventListener("touchstart", down);
+      page.removeEventListener("touchend", up);
+    };
+  }, []);
+
   return (
     <>
       <div className="kit-tabs" role="tablist" ref={ref}>
@@ -107,7 +167,10 @@ export function Tabs<K extends string>(props: {
             role="tab"
             aria-selected={t.key === props.value}
             className={t.key === props.value ? "kit-tab on" : "kit-tab"}
-            onClick={() => props.onChange(t.key)}
+            onClick={() => {
+              if (t.key !== props.value) haptic(4);
+              props.onChange(t.key);
+            }}
           >
             {t.label}
             {t.badge !== undefined && <span className="kit-badge">{t.badge}</span>}
@@ -130,6 +193,13 @@ export function Tabs<K extends string>(props: {
         <span className="ktp-more">
           {props.tabs.length} secciones <ChevronDown size={18} aria-hidden="true" />
         </span>
+        {props.tabs.length <= 10 && (
+          <span className="ktp-dots" aria-hidden="true">
+            {props.tabs.map((t) => (
+              <i key={t.key} className={t.key === props.value ? "on" : ""} />
+            ))}
+          </span>
+        )}
       </button>
       {picking && (
         <>
@@ -218,6 +288,55 @@ export function Panel(props: {
   );
 }
 
+const NUM = /^(\D*?)(-?\d{1,3}(?:\.\d{3})+(?:,\d+)?|-?\d+(?:,\d+)?)(.*)$/s;
+
+/**
+ * Cifra con texto («12.255 L», «$ 7,3 M», «21 %») que corre desde la anterior hasta la nueva, para
+ * que se note cuando cambia. Sin movimiento si el teléfono pide reducirlo.
+ */
+export function AnimatedText({ text }: { text: string }) {
+  const m = NUM.exec(text);
+  const raw = m?.[2] ?? "";
+  const target = m ? Number(raw.replace(/\./g, "").replace(",", ".")) : Number.NaN;
+  const dec = raw.includes(",") ? (raw.split(",")[1]?.length ?? 0) : 0;
+  const reduced =
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [v, setV] = useState(() => (reduced ? target : 0));
+  const from = useRef(0);
+  useEffect(() => {
+    if (!Number.isFinite(target)) return;
+    if (reduced) {
+      setV(target);
+      from.current = target;
+      return;
+    }
+    const a = from.current;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / 700);
+      const cur = a + (target - a) * (1 - (1 - p) ** 3);
+      setV(cur);
+      from.current = cur;
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, reduced]);
+  if (!m || !Number.isFinite(target)) return <>{text}</>;
+  const shown = v.toLocaleString("es-CO", {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  });
+  return (
+    <>
+      {m[1]}
+      {shown}
+      {m[3]}
+    </>
+  );
+}
+
 export function Stat(props: {
   label: string;
   value: ReactNode;
@@ -232,7 +351,9 @@ export function Stat(props: {
         {props.icon && <span className="ks-icon">{props.icon}</span>}
         <span className="ks-label">{props.label}</span>
       </div>
-      <strong className="ks-value">{props.value}</strong>
+      <strong className="ks-value">
+        {typeof props.value === "string" ? <AnimatedText text={props.value} /> : props.value}
+      </strong>
       {props.meta && <small className="ks-meta">{props.meta}</small>}
       {props.goal && <span className="ks-goal">Meta {props.goal}</span>}
     </article>
@@ -487,12 +608,18 @@ export function FormDialog(props: {
   onClose(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Lo que llega listo desde la ficha rápida del animal (el arete), si el campo lo admite.
+  const pf = useRef<Record<string, string>>({});
   const init = () =>
     Object.fromEntries(
-      props.fields.map((f) => [
-        f.name,
-        f.value ?? (f.type === "date" ? iso(today()) : (f.options?.[0] ?? "")),
-      ]),
+      props.fields.map((f) => {
+        const p = pf.current[f.name];
+        const ok = p !== undefined && (f.type !== "select" || (f.options ?? []).includes(p));
+        return [
+          f.name,
+          ok ? p : (f.value ?? (f.type === "date" ? iso(today()) : (f.options?.[0] ?? ""))),
+        ];
+      }),
     );
   const [vals, setVals] = useState<Record<string, string>>(init);
   const [voiceField, setVoiceField] = useState<string | null>(null);
@@ -510,6 +637,7 @@ export function FormDialog(props: {
     const d = ref.current;
     if (!d) return;
     if (props.open && !d.open) {
+      pf.current = takePrefill();
       setVals(init());
       d.showModal();
       // En pantallas táctiles no se deja marcado el botón de cerrar al abrir.
@@ -620,6 +748,38 @@ export function FormDialog(props: {
 
 /* ───────────── Gráficas SVG ───────────── */
 
+/** Globo con el valor del punto que se toca en una gráfica. */
+export function ScrubTip(props: {
+  fx: number;
+  title: string;
+  rows: { label: string; value: string; color?: string }[];
+}) {
+  const text = `${props.title}: ${props.rows.map((r) => (r.label ? `${r.label} ${r.value}` : r.value)).join(", ")}`;
+  return (
+    <>
+      <div
+        className={`scrub-tip s-${tipSide(props.fx)}`}
+        style={{ left: `${props.fx * 100}%` }}
+        aria-hidden="true"
+      >
+        <small>{props.title}</small>
+        {props.rows.map((r) => (
+          <span key={r.label || r.value}>
+            {r.color && <i style={{ background: r.color }} />}
+            {r.label && `${r.label} `}
+            <b>{r.value}</b>
+          </span>
+        ))}
+      </div>
+      <span className="sr-only" aria-live="polite">
+        {text}
+      </span>
+    </>
+  );
+}
+
+const withUnit = (v: number, unit?: string) => `${num(v, v < 10 ? 1 : 0)}${unit ? ` ${unit}` : ""}`;
+
 export function LineChart(props: {
   labels: string[];
   series: { name: string; tone: Tone; points: number[]; dashed?: boolean }[];
@@ -630,18 +790,25 @@ export function LineChart(props: {
   const W = 640;
   const H = props.height ?? 220;
   const pad = { l: 40, r: 14, t: 14, b: 28 };
+  const n = props.labels.length;
   const all = props.series.flatMap((s) => s.points).concat(props.goal ? [props.goal.value] : []);
   const max = Math.max(...all, 1) * 1.1;
   const min = Math.min(0, ...all);
-  const x = (i: number) => pad.l + (i * (W - pad.l - pad.r)) / Math.max(1, props.labels.length - 1);
+  const step = (W - pad.l - pad.r) / Math.max(1, n - 1);
+  const x = (i: number) => pad.l + i * step;
   const y = (v: number) => pad.t + (1 - (v - min) / (max - min)) * (H - pad.t - pad.b);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => min + t * (max - min));
+  const scrub = useScrub(n, (fx) => (fx * W - pad.l) / step);
+  const at = scrub.index;
+  // Con muchas fechas se muestran algunas etiquetas, para que no se encimen.
+  const every = Math.max(1, Math.ceil(n / 8));
   return (
-    <div className="kit-chart">
+    <div className="kit-chart scrub" ref={scrub.ref}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={props.series.map((s) => s.name).join(", ")}
+        aria-label={`${props.series.map((s) => s.name).join(", ")}. Deslice o use las flechas para ver cada valor.`}
+        {...scrub.bind}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -665,11 +832,22 @@ export function LineChart(props: {
             </text>
           </g>
         )}
-        {props.labels.map((l, i) => (
-          <text key={l + String(i)} x={x(i)} y={H - 8} textAnchor="middle" className="ax">
-            {l}
-          </text>
-        ))}
+        {props.labels.map((l, i) =>
+          (i % every === 0 && n - 1 - i >= every / 2) || i === n - 1 ? (
+            <text
+              key={l + String(i)}
+              x={x(i)}
+              y={H - 8}
+              textAnchor="middle"
+              className={at === i ? "ax on" : "ax"}
+            >
+              {l}
+            </text>
+          ) : null,
+        )}
+        {at !== null && (
+          <line x1={x(at)} x2={x(at)} y1={pad.t} y2={H - pad.b} className="scrub-guide" />
+        )}
         {props.series.map((s) => (
           <g key={s.name}>
             <path
@@ -687,15 +865,27 @@ export function LineChart(props: {
                 key={`${s.name}${i}`}
                 cx={x(i)}
                 cy={y(v)}
-                r="3.4"
-                fill="#fff"
-                stroke={COLOR[s.tone]}
-                strokeWidth="2"
+                r={at === i ? 6 : n > 40 ? 0 : 3.4}
+                fill={at === i ? COLOR[s.tone] : "#fff"}
+                stroke={at === i ? "#fff" : COLOR[s.tone]}
+                strokeWidth={at === i ? 2.5 : 2}
+                className="pt"
               />
             ))}
           </g>
         ))}
       </svg>
+      {at !== null && (
+        <ScrubTip
+          fx={x(at) / W}
+          title={props.labels[at] ?? ""}
+          rows={props.series.map((s) => ({
+            label: props.series.length > 1 ? s.name : "",
+            value: withUnit(s.points[at] ?? 0, props.unit),
+            color: COLOR[s.tone],
+          }))}
+        />
+      )}
       {props.series.length > 1 && (
         <ul className="kit-legend">
           {props.series.map((s) => (
@@ -717,22 +907,26 @@ export function BarChart(props: {
   stacked?: boolean;
 }) {
   const H = props.height ?? 200;
+  const n = props.labels.length;
   const totals = props.labels.map((_, i) =>
     props.stacked
       ? props.series.reduce((a, s) => a + (s.values[i] ?? 0), 0)
       : Math.max(...props.series.map((s) => s.values[i] ?? 0)),
   );
   const max = Math.max(...totals, 1);
+  const scrub = useScrub(n, (fx) => Math.floor(fx * n));
+  const at = scrub.index;
   return (
-    <div className="kit-chart">
+    <div className="kit-chart scrub" ref={scrub.ref}>
       <div
-        className="kit-bars"
+        className={`kit-bars${at !== null ? " picking" : ""}`}
         style={{ height: H }}
         role="img"
-        aria-label={props.series.map((s) => s.name).join(", ")}
+        aria-label={`${props.series.map((s) => s.name).join(", ")}. Deslice o use las flechas para ver cada valor.`}
+        {...scrub.bind}
       >
         {props.labels.map((l, i) => (
-          <div key={l + String(i)} className="kb-col">
+          <div key={l + String(i)} className={at === i ? "kb-col on" : "kb-col"}>
             <span className="kb-val">{num(totals[i] ?? 0, 1)}</span>
             <div
               className={props.stacked ? "kb-stack" : "kb-group"}
@@ -742,7 +936,6 @@ export function BarChart(props: {
                 <span
                   key={s.name}
                   className="kb-bar"
-                  title={`${s.name}: ${num(s.values[i] ?? 0)}`}
                   style={{
                     background: COLOR[s.tone],
                     ...(props.stacked
@@ -756,6 +949,22 @@ export function BarChart(props: {
           </div>
         ))}
       </div>
+      {at !== null && (
+        <ScrubTip
+          fx={(at + 0.5) / n}
+          title={props.labels[at] ?? ""}
+          rows={[
+            ...props.series.map((s) => ({
+              label: props.series.length > 1 ? s.name : "",
+              value: withUnit(s.values[at] ?? 0, props.unit),
+              color: COLOR[s.tone],
+            })),
+            ...(props.stacked && props.series.length > 1
+              ? [{ label: "Total", value: withUnit(totals[at] ?? 0, props.unit) }]
+              : []),
+          ]}
+        />
+      )}
       {props.series.length > 1 && (
         <ul className="kit-legend">
           {props.series.map((s) => (
@@ -774,16 +983,28 @@ export function Donut(props: {
   center?: ReactNode;
   format?: (n: number) => string;
 }) {
+  const [on, setOn] = useState<number | null>(null);
   const total = props.slices.reduce((a, s) => a + s.value, 0) || 1;
   const R = 52;
   const C = 2 * Math.PI * R;
+  const show = (s: { value: number }) =>
+    props.format ? props.format(s.value) : `${Math.round((s.value / total) * 100)} %`;
+  const pick = (i: number) => {
+    haptic(4);
+    setOn((v) => (v === i ? null : i));
+  };
+  const cur = on !== null ? props.slices[on] : undefined;
   let acc = 0;
   return (
     <div className="kit-donut">
       <div className="kd-ring">
-        <svg viewBox="0 0 140 140" role="img" aria-label="Distribución">
+        <svg
+          viewBox="0 0 140 140"
+          role="img"
+          aria-label="Distribución. Toque una parte para ver su valor."
+        >
           <circle cx="70" cy="70" r={R} fill="none" stroke="#eef1ed" strokeWidth="18" />
-          {props.slices.map((s) => {
+          {props.slices.map((s, i) => {
             const len = (s.value / total) * C;
             const el = (
               <circle
@@ -793,25 +1014,41 @@ export function Donut(props: {
                 r={R}
                 fill="none"
                 stroke={COLOR[s.tone]}
-                strokeWidth="18"
+                strokeWidth={on === i ? 24 : 18}
                 strokeDasharray={`${len} ${C - len}`}
                 strokeDashoffset={-acc}
                 transform="rotate(-90 70 70)"
+                className={on !== null && on !== i ? "kd-slice dim" : "kd-slice"}
+                onPointerDown={() => pick(i)}
               />
             );
             acc += len;
             return el;
           })}
         </svg>
-        <div className="kd-center">{props.center}</div>
+        <div className="kd-center" aria-live="polite">
+          {cur ? (
+            <span className="kd-pick">
+              <b>{show(cur)}</b>
+              <small>{cur.label}</small>
+            </span>
+          ) : (
+            props.center
+          )}
+        </div>
       </div>
       <ul className="kit-legend col">
-        {props.slices.map((s) => (
-          <li key={s.label}>
-            <i style={{ background: COLOR[s.tone] }} /> {s.label}
-            <b>
-              {props.format ? props.format(s.value) : `${Math.round((s.value / total) * 100)} %`}
-            </b>
+        {props.slices.map((s, i) => (
+          <li key={s.label} className={on === i ? "on" : ""}>
+            <button
+              type="button"
+              className="kl-btn"
+              aria-pressed={on === i}
+              onClick={() => pick(i)}
+            >
+              <i style={{ background: COLOR[s.tone] }} /> {s.label}
+              <b>{show(s)}</b>
+            </button>
           </li>
         ))}
       </ul>

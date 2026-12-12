@@ -1,5 +1,6 @@
 import { Pill, ShieldCheck, Syringe, TestTube } from "lucide-react";
 import { useMemo, useState } from "react";
+import { AnimalTag } from "./AnimalPeek";
 import { PageHead } from "./components";
 import {
   BOTIQUIN,
@@ -594,7 +595,7 @@ export function SanidadScreen() {
                   {latestCmt.map((r) => (
                     <tr key={r.tag}>
                       <td data-label="Animal">
-                        <b className="mono">{r.tag}</b>
+                        <AnimalTag tag={r.tag} />
                       </td>
                       {Q.map((q) => (
                         <td key={q} data-label={Q_LABEL[q]}>

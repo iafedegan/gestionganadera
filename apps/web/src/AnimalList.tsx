@@ -8,6 +8,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { type SwipeAction, SwipeActions } from "./SwipeActions";
 import { CountUp } from "./components";
 import { CATEGORY_LABEL, STATUS_LABEL, num, todayLocal } from "./labels";
 import { type AnimalInfo, FLAG_LABEL, type Flag, ageText } from "./lib/animalTags";
@@ -196,6 +197,8 @@ export function AnimalList(props: {
   grouped: boolean;
   selected: string | null;
   onSelect(id: string): void;
+  /** Acciones al deslizar la fila a la izquierda (anotar sin abrir el animal). */
+  actions?(r: LocalAnimal): SwipeAction[];
 }) {
   const [limit, setLimit] = useState(STEP);
   const more = useRef<HTMLButtonElement>(null);
@@ -247,7 +250,7 @@ export function AnimalList(props: {
               const age = ageText(props.births.get(r.id), today);
               const out = r.status !== "activo";
               return (
-                <li key={r.id}>
+                <SwipeActions key={r.id} actions={out ? [] : (props.actions?.(r) ?? [])}>
                   <button
                     type="button"
                     className={r.id === props.selected ? "herd-row on" : "herd-row"}
@@ -294,7 +297,7 @@ export function AnimalList(props: {
                     )}
                     <ChevronRight size={18} aria-hidden="true" className="herd-go" />
                   </button>
-                </li>
+                </SwipeActions>
               );
             })}
           </ul>
